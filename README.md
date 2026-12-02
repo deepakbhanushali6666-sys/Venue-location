@@ -41,6 +41,16 @@ deploying the matching app code. Each venue form saves its owner name, phone,
 and email against that property (not on the public venue record); the Property
 Codes page shows those values for each code, falling back to the account
 profile only for older listings that predate this change.
+Admins can update a property's contact details from **Property Codes** without
+changing the associated owner's account or login information. Run the latest
+`verified_listing_payment.sql` on existing databases before deploying this
+admin contact editor. The Transfer Property page prefills those contact details
+for account lookup; transfers still require an existing account whose registered
+email or phone matches. Re-run `venue_owner_transfers.sql` on existing databases
+so the transferred property's contact record remains accessible to its new owner.
+After `migration.sql` and `verified_listing_payment.sql`, run
+`venue_owner_transfers.sql` on fresh databases before using ownership transfers
+as well.
 
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts
 allow 10 photos per property, the INR 3,650 annual plan allows 20, and the

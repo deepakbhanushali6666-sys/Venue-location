@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { getAdminProperties, type AdminProperty } from "@/lib/api";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  getAdminProperties,
+  updateAdminPropertyContact,
+  type AdminProperty,
+} from "@/lib/api";
 import { PropertyPagination, PROPERTIES_PER_PAGE } from "@/components/site/PropertyPagination";
 
 export const Route = createFileRoute("/_authenticated/property-codes")({
@@ -35,6 +48,11 @@ function PropertyCodesPage() {
   const [query, setQuery] = useState("");
   const [purposeFilter, setPurposeFilter] = useState("all");
   const [page, setPage] = useState(0);
+  const [editingProperty, setEditingProperty] = useState<AdminProperty | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
+  const [contactName, setContactName] = useState("");
+  const [contactMobile, setContactMobile] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
 
   useEffect(() => {
     getAdminProperties()
@@ -66,6 +84,45 @@ function PropertyCodesPage() {
   const changePage = (next: number) => {
     setPage(next);
     document.getElementById("property-codes-table")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const openContactEditor = (property: AdminProperty) => {
+    setEditingProperty(property);
+    setContactName(property.owner_name ?? "");
+    setContactMobile(property.owner_mobile ?? "");
+    setContactEmail(property.owner_email ?? "");
+  };
+
+  const saveContact = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingProperty || savingContact) return;
+
+    setSavingContact(true);
+    try {
+      const { contact } = await updateAdminPropertyContact(editingProperty.id, {
+        contact_name: contactName.trim(),
+        contact_mobile: contactMobile.trim(),
+        contact_email: contactEmail.trim(),
+      });
+      setProperties((rows) =>
+        rows.map((property) =>
+          property.id === editingProperty.id
+            ? {
+                ...property,
+                owner_name: contact.contact_name,
+                owner_mobile: contact.contact_mobile,
+                owner_email: contact.contact_email,
+              }
+            : property,
+        ),
+      );
+      toast.success(`Contact details updated for ${editingProperty.property_code}`);
+      setEditingProperty(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update property contact details");
+    } finally {
+      setSavingContact(false);
+    }
   };
 
   return (
@@ -113,12 +170,13 @@ function PropertyCodesPage() {
                   <tr>
                     <th className="py-2">Property Code</th>
                     <th>Property Name</th>
-                    <th>Owner Name</th>
-                    <th>Owner Phone</th>
-                    <th>Owner Email</th>
+                    <th>Property Contact Name</th>
+                    <th>Property Contact Phone</th>
+                    <th>Property Contact Email</th>
                     <th>Location</th>
                     <th>Purpose of Use</th>
                     <th>Status</th>
+                    <th className="text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -132,11 +190,20 @@ function PropertyCodesPage() {
                       <td>{[p.city, p.state].filter(Boolean).join(", ")}</td>
                       <td>{listingPurpose(p)}</td>
                       <td className="capitalize">{p.status}</td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => openContactEditor(p)}
+                          className="whitespace-nowrap font-bold text-navy hover:text-gold"
+                        >
+                          Edit Contact
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {!loading && filtered.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-4 text-muted-foreground">
+                      <td colSpan={9} className="py-4 text-muted-foreground">
                         {properties.length === 0
                           ? "No properties yet."
                           : "No properties match your search and filter."}
@@ -145,7 +212,7 @@ function PropertyCodesPage() {
                   )}
                   {loading && (
                     <tr>
-                      <td colSpan={8} className="py-4 text-muted-foreground">
+                      <td colSpan={9} className="py-4 text-muted-foreground">
                         Loading…
                       </td>
                     </tr>
@@ -157,6 +224,96 @@ function PropertyCodesPage() {
           {!error && !loading && <PropertyPagination page={currentPage} total={filtered.length} onPageChange={changePage} />}
         </section>
       </div>
+
+      {editingProperty && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !savingContact) setEditingProperty(null);
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Edit property contact</DialogTitle>
+              <DialogDescription>
+                {editingProperty.property_code} · {editingProperty.name}. These details belong to
+                this property only and will not change anyone’s account, login, or credentials.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(event) => void saveContact(event)} className="grid gap-4">
+              <div>
+                <label htmlFor="property-contact-name" className="text-sm font-bold text-navy">
+                  Property contact name
+                </label>
+                <input
+                  id="property-contact-name"
+                  value={contactName}
+                  onChange={(event) => setContactName(event.target.value)}
+                  maxLength={200}
+                  autoComplete="name"
+                  required
+                  disabled={savingContact}
+                  className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label htmlFor="property-contact-mobile" className="text-sm font-bold text-navy">
+                  Property contact phone
+                </label>
+                <input
+                  id="property-contact-mobile"
+                  type="tel"
+                  value={contactMobile}
+                  onChange={(event) => setContactMobile(event.target.value)}
+                  maxLength={40}
+                  autoComplete="tel"
+                  required
+                  disabled={savingContact}
+                  className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label htmlFor="property-contact-email" className="text-sm font-bold text-navy">
+                  Property contact email
+                </label>
+                <input
+                  id="property-contact-email"
+                  type="email"
+                  value={contactEmail}
+                  onChange={(event) => setContactEmail(event.target.value)}
+                  maxLength={254}
+                  autoComplete="email"
+                  required
+                  disabled={savingContact}
+                  className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
+                />
+              </div>
+              <DialogFooter>
+                <button
+                  type="button"
+                  onClick={() => setEditingProperty(null)}
+                  disabled={savingContact}
+                  className="rounded-md border border-border px-4 py-2 text-sm font-bold text-navy disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    savingContact ||
+                    !contactName.trim() ||
+                    !contactMobile.trim() ||
+                    !contactEmail.trim()
+                  }
+                  className="rounded-md bg-gold px-4 py-2 text-sm font-extrabold text-gold-foreground disabled:opacity-50"
+                >
+                  {savingContact ? "Saving…" : "Save contact"}
+                </button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

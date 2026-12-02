@@ -1020,6 +1020,80 @@ grant all on public.profiles to service_role;
 grant select, insert, update on public.venue_owner_contacts to authenticated;
 grant all on public.venue_owner_contacts to service_role;
 
+create or replace function public.admin_update_venue_owner_contact(
+  p_venue_id uuid,
+  p_contact_name text,
+  p_contact_mobile text,
+  p_contact_email text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_venue public.venues%rowtype;
+  v_contact_name text := nullif(trim(p_contact_name), '');
+  v_contact_mobile text := nullif(trim(p_contact_mobile), '');
+  v_contact_email text := nullif(lower(trim(p_contact_email)), '');
+begin
+  if not public.has_role(auth.uid(), 'admin') then
+    raise exception 'Only admins can update property contact details' using errcode = '42501';
+  end if;
+  if v_contact_name is null or length(v_contact_name) > 200
+     or v_contact_mobile is null or length(v_contact_mobile) > 40
+     or v_contact_email is null or length(v_contact_email) > 254
+     or v_contact_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
+    raise exception 'A valid owner name, phone number, and email address are required'
+      using errcode = '22023';
+  end if;
+
+  select * into v_venue
+  from public.venues
+  where id = p_venue_id
+  for update;
+  if not found then
+    raise exception 'Venue not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.venue_owner_contacts (
+    venue_id, owner_id, contact_name, contact_mobile, contact_email, updated_at
+  ) values (
+    v_venue.id, v_venue.owner_id, v_contact_name, v_contact_mobile, v_contact_email, now()
+  )
+  on conflict (venue_id) do update set
+    owner_id = excluded.owner_id,
+    contact_name = excluded.contact_name,
+    contact_mobile = excluded.contact_mobile,
+    contact_email = excluded.contact_email,
+    updated_at = now();
+
+  insert into public.audit_log (
+    actor_id, action, entity_type, entity_id, entity_label, from_value, to_value
+  ) values (
+    auth.uid(),
+    'venue_owner_contact_updated',
+    'venue',
+    v_venue.id,
+    v_venue.property_code || ' · ' || v_venue.name,
+    'Property contact',
+    'Updated'
+  );
+
+  return jsonb_build_object(
+    'venue_id', v_venue.id,
+    'contact_name', v_contact_name,
+    'contact_mobile', v_contact_mobile,
+    'contact_email', v_contact_email
+  );
+end;
+$$;
+
+revoke all on function public.admin_update_venue_owner_contact(uuid, text, text, text)
+  from public, anon;
+grant execute on function public.admin_update_venue_owner_contact(uuid, text, text, text)
+  to authenticated;
+
 create or replace function public.create_venue_with_owner_contact(
   p_venue jsonb,
   p_contact_name text default null,

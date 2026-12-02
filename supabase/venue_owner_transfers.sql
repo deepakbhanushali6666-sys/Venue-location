@@ -48,6 +48,10 @@ begin
     set owner_id = v_new_owner_id
     where id = v_venue.id;
 
+  update public.venue_owner_contacts
+    set owner_id = v_new_owner_id, updated_at = now()
+    where venue_id = v_venue.id;
+
   insert into public.audit_log (
     actor_id, action, entity_type, entity_id, entity_label, from_value, to_value
   ) values (

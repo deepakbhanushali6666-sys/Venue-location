@@ -149,6 +149,7 @@ const ACTION_LABELS: Record<string, string> = {
   venue_created: "Venue submitted",
   venue_status_changed: "Venue approval changed",
   venue_featured_changed: "Venue featured changed",
+  venue_owner_contact_updated: "Property owner contact updated",
   venue_owner_transferred: "Venue owner transferred",
   lead_created: "Enquiry received",
   lead_status_changed: "Lead status changed",
