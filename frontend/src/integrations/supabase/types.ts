@@ -464,6 +464,15 @@ export type Database = {
         }
         Returns: Database["public"]["Tables"]["venues"]["Row"][]
       }
+      admin_update_venue_owner_contact: {
+        Args: {
+          p_contact_email: string
+          p_contact_mobile: string
+          p_contact_name: string
+          p_venue_id: string
+        }
+        Returns: Json
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

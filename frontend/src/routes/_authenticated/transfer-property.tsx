@@ -88,18 +88,6 @@ function TransferPropertyPage() {
       toast.success(
         `${selectedProperty.property_code} transferred to ${preview.new_owner.full_name || preview.new_owner.email}`,
       );
-      setProperties((rows) =>
-        rows.map((property) =>
-          property.id === selectedProperty.id
-            ? {
-                ...property,
-                owner_name: preview.new_owner.full_name || null,
-                owner_email: preview.new_owner.email || null,
-                owner_mobile: preview.new_owner.mobile || null,
-              }
-            : property,
-        ),
-      );
       setPreview(null);
       setAccountIdentifier("");
     } catch (err) {
@@ -167,6 +155,8 @@ function TransferPropertyPage() {
                   value={propertyId}
                   onChange={(event) => {
                     setPropertyId(event.target.value);
+                    const property = properties.find((row) => row.id === event.target.value);
+                    setAccountIdentifier(property?.owner_email || property?.owner_mobile || "");
                     setPreview(null);
                   }}
                   required
@@ -183,7 +173,7 @@ function TransferPropertyPage() {
                 </select>
                 {selectedProperty && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Current owner: {selectedProperty.owner_name || "Not provided"}
+                    Property contact: {selectedProperty.owner_name || "Not provided"}
                     {selectedProperty.owner_email ? ` · ${selectedProperty.owner_email}` : ""}
                   </p>
                 )}
@@ -193,6 +183,11 @@ function TransferPropertyPage() {
                 <label htmlFor="transfer-owner-identifier" className="text-sm font-bold text-navy">
                   New owner’s registered email or mobile
                 </label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Property contact details are prefilled when available. The recipient must have an
+                  account registered with this email or phone; updating a property contact does not
+                  change account or login details.
+                </p>
                 <input
                   id="transfer-owner-identifier"
                   value={accountIdentifier}

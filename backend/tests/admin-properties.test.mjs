@@ -7,10 +7,13 @@ const propertiesRoute = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties")
   .route;
 const listProperties = propertiesRoute.stack.at(-1).handle;
+const updateOwnerContact = adminRouter.stack
+  .find((layer) => layer.route?.path === "/properties/:venueId/owner-contact")
+  .route.stack.at(-1).handle;
 
-async function invoke(req) {
+async function invoke(req, handler = listProperties) {
   const result = { status: 200 };
-  await listProperties(
+  await handler(
     req,
     {
       status(code) {
@@ -116,6 +119,91 @@ test("property codes use owner contacts saved on each property", async () => {
   );
   assert.equal(calls[2].table, "venue_owner_contacts");
   assert.match(calls[2].columns, /contact_name/);
+});
+
+test("owner contact updates validate input and use the admin-only database function", async () => {
+  const calls = [];
+  const client = {
+    async rpc(name, args) {
+      calls.push({ name, args });
+      return {
+        data: {
+          venue_id: args.p_venue_id,
+          contact_name: args.p_contact_name,
+          contact_mobile: args.p_contact_mobile,
+          contact_email: args.p_contact_email,
+        },
+        error: null,
+      };
+    },
+  };
+  const invalid = await invoke({
+    params: { venueId: "not-a-uuid" },
+    body: {
+      contact_name: "Venue Owner",
+      contact_mobile: "9111111111",
+      contact_email: "owner@example.test",
+    },
+    client,
+  }, updateOwnerContact);
+  assert.equal(invalid.status, 400);
+  assert.equal(calls.length, 0);
+
+  const venueId = "00000000-0000-4000-8000-000000000001";
+  const result = await invoke({
+    params: { venueId },
+    body: {
+      contact_name: " Venue Owner ",
+      contact_mobile: " 9111111111 ",
+      contact_email: " OWNER@EXAMPLE.TEST ",
+    },
+    client,
+  }, updateOwnerContact);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(calls, [
+    {
+      name: "admin_update_venue_owner_contact",
+      args: {
+        p_venue_id: venueId,
+        p_contact_name: "Venue Owner",
+        p_contact_mobile: "9111111111",
+        p_contact_email: "owner@example.test",
+      },
+    },
+  ]);
+  assert.deepEqual(result.body.contact, {
+    venue_id: venueId,
+    contact_name: "Venue Owner",
+    contact_mobile: "9111111111",
+    contact_email: "owner@example.test",
+  });
+});
+
+test("owner contact update SQL is admin-only and never changes account profiles", async () => {
+  for (const filename of ["migration.sql", "verified_listing_payment.sql"]) {
+    const sql = await readFile(new URL(`../../supabase/${filename}`, import.meta.url), "utf8");
+    const updateFunction = sql
+      .split("create or replace function public.admin_update_venue_owner_contact")[1]
+      .split("$$;")[0];
+    assert.match(updateFunction, /public\.has_role\(auth\.uid\(\), 'admin'\)/);
+    assert.match(updateFunction, /insert into public\.venue_owner_contacts/i);
+    assert.doesNotMatch(updateFunction, /update public\.profiles/i);
+    assert.match(
+      sql,
+      /grant execute on function public\.admin_update_venue_owner_contact\(uuid, text, text, text\)\s+to authenticated/,
+    );
+  }
+});
+
+test("ownership transfers keep the property contact accessible to its new owner", async () => {
+  const sql = await readFile(
+    new URL("../../supabase/venue_owner_transfers.sql", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    sql,
+    /update public\.venue_owner_contacts\s+set owner_id = v_new_owner_id, updated_at = now\(\)\s+where venue_id = v_venue\.id/i,
+  );
 });
 
 test("paid listing verification copies per-property owner details from the saved draft", async () => {

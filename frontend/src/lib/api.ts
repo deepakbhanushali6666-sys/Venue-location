@@ -287,6 +287,17 @@ export type AdminProperty = {
   owner_email: string | null;
 };
 export const getAdminProperties = () => get<{ properties: AdminProperty[] }>("/admin/properties");
+export type AdminPropertyContact = {
+  venue_id: string;
+  contact_name: string;
+  contact_mobile: string;
+  contact_email: string;
+};
+export const updateAdminPropertyContact = (
+  venueId: string,
+  contact: Omit<AdminPropertyContact, "venue_id">,
+) =>
+  patch<{ contact: AdminPropertyContact }>(`/admin/properties/${venueId}/owner-contact`, contact);
 
 // Property detail sheet + every enquiry filed against each property code
 export type PropertyDetail = {

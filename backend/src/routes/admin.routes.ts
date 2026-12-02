@@ -92,6 +92,69 @@ adminRouter.get("/properties", requireAuth, requireAdmin, async (req: AuthedRequ
   }
 });
 
+// Admin: update a property's private contact details without changing its owner account.
+adminRouter.patch(
+  "/properties/:venueId/owner-contact",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const { venueId } = req.params;
+      const contactName =
+        typeof req.body?.contact_name === "string" ? req.body.contact_name.trim() : "";
+      const contactMobile =
+        typeof req.body?.contact_mobile === "string" ? req.body.contact_mobile.trim() : "";
+      const contactEmail =
+        typeof req.body?.contact_email === "string"
+          ? req.body.contact_email.trim().toLowerCase()
+          : "";
+
+      if (!UUID_PATTERN.test(venueId)) {
+        res.status(400).json({ error: "venueId must be a valid venue ID" });
+        return;
+      }
+      if (
+        !contactName ||
+        contactName.length > 200 ||
+        !contactMobile ||
+        contactMobile.length > 40 ||
+        !contactEmail ||
+        contactEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)
+      ) {
+        res.status(400).json({
+          error: "A valid owner name, phone number, and email address are required",
+        });
+        return;
+      }
+
+      const { data, error } = await req.client!.rpc("admin_update_venue_owner_contact", {
+        p_venue_id: venueId,
+        p_contact_name: contactName,
+        p_contact_mobile: contactMobile,
+        p_contact_email: contactEmail,
+      });
+      if (error) {
+        if (
+          (error.code === "PGRST202" || error.code === "42883") &&
+          error.message.includes("admin_update_venue_owner_contact")
+        ) {
+          res.status(503).json({
+            error:
+              "Property contact editing is not installed yet. Run the latest supabase/verified_listing_payment.sql in the Supabase SQL Editor, then try again.",
+          });
+          return;
+        }
+        throw error;
+      }
+
+      res.json({ contact: data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 // Admin: refresh just the audit log (used after a moderation action).
 adminRouter.get("/audit-log", requireAuth, requireAdmin, async (req: AuthedRequest, res, next) => {
   try {
