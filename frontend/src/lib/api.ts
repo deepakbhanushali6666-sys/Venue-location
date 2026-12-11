@@ -298,6 +298,38 @@ export const updateAdminPropertyContact = (
   contact: Omit<AdminPropertyContact, "venue_id">,
 ) =>
   patch<{ contact: AdminPropertyContact }>(`/admin/properties/${venueId}/owner-contact`, contact);
+export type AdminVenueImportRow = {
+  owner_contact_name: string;
+  owner_contact_mobile: string;
+  owner_contact_email: string;
+  name: string;
+  city: string;
+  state: string;
+  area?: string;
+  pincode?: string;
+  suitable_for: string[];
+  category: string;
+  subcategory: string[];
+  film_category?: string;
+  film_subcategory?: string[];
+  address: string;
+  gst_number?: string;
+  description?: string;
+  amenities: string[];
+  booking_purposes: string[];
+  booking_restrictions: string[];
+};
+export type AdminVenueImportResult = {
+  row: number;
+  success: boolean;
+  venue_id?: string;
+  property_code?: string;
+  error?: string;
+};
+export const importAdminVenues = (rows: AdminVenueImportRow[]) =>
+  post<{ imported: number; results: AdminVenueImportResult[] }>("/admin/properties/import", {
+    rows,
+  });
 
 // Property detail sheet + every enquiry filed against each property code
 export type PropertyDetail = {

@@ -638,6 +638,12 @@ function AdminPanel() {
               Transfer Property
             </Link>
             <Link
+              to="/bulk-upload"
+              className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
+            >
+              Excel Venue Upload
+            </Link>
+            <Link
               to="/visitors"
               className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
             >
