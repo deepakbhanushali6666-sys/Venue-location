@@ -10,6 +10,9 @@ const listProperties = propertiesRoute.stack.at(-1).handle;
 const updateOwnerContact = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties/:venueId/owner-contact")
   .route.stack.at(-1).handle;
+const importProperties = adminRouter.stack
+  .find((layer) => layer.route?.path === "/properties/import")
+  .route.stack.at(-1).handle;
 
 async function invoke(req, handler = listProperties) {
   const result = { status: 200 };
@@ -177,6 +180,168 @@ test("owner contact updates validate input and use the admin-only database funct
     contact_mobile: "9111111111",
     contact_email: "owner@example.test",
   });
+});
+
+test("bulk venue imports enforce the row limit before creating listings", async () => {
+  let rpcCalls = 0;
+  const result = await invoke(
+    {
+      body: { rows: Array.from({ length: 1001 }, () => ({})) },
+      client: {
+        async rpc() {
+          rpcCalls += 1;
+          return { data: [], error: null };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.status, 400);
+  assert.equal(rpcCalls, 0);
+});
+
+test("bulk venue imports accept up to 1000 rows with bounded parallel creation", async () => {
+  const validRow = {
+    owner_contact_name: "Venue Owner",
+    owner_contact_mobile: "9111111111",
+    owner_contact_email: "owner@example.test",
+    name: "Heritage House",
+    city: "Pune",
+    state: "Maharashtra",
+    suitable_for: ["Venue Bookings"],
+    category: "heritage",
+    subcategory: ["Haveli"],
+    address: "12 Heritage Road, Pune",
+    amenities: [],
+    booking_purposes: [],
+    booking_restrictions: [],
+  };
+  const references = {
+    venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
+    venue_subcategories: [{ category_id: "category-1", name: "Haveli" }],
+    venue_locations: [
+      { id: "state-1", kind: "state", name: "Maharashtra", state_id: null },
+      { id: "city-1", kind: "city", name: "Pune", state_id: "state-1" },
+    ],
+    venue_amenities: [],
+    venue_purposes: [],
+  };
+  let rpcCalls = 0;
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const result = await invoke(
+    {
+      body: { rows: Array.from({ length: 1000 }, () => ({ ...validRow })) },
+      client: {
+        from(table) {
+          return {
+            async select() {
+              return { data: references[table], error: null };
+            },
+          };
+        },
+        async rpc() {
+          rpcCalls += 1;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((resolve) => setImmediate(resolve));
+          inFlight -= 1;
+          return { data: [{ id: `venue-${rpcCalls}`, property_code: `VL-${rpcCalls}` }], error: null };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 1000);
+  assert.equal(result.body.results.length, 1000);
+  assert.equal(rpcCalls, 1000);
+  assert.equal(maxInFlight, 10);
+});
+
+test("bulk venue imports validate each row and create pending listings without photos", async () => {
+  const calls = [];
+  const references = {
+    venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
+    venue_subcategories: [{ category_id: "category-1", name: "Haveli" }],
+    venue_locations: [
+      { id: "state-1", kind: "state", name: "Maharashtra", state_id: null },
+      { id: "city-1", kind: "city", name: "Pune", state_id: "state-1" },
+    ],
+    venue_amenities: [{ name: "Parking" }],
+    venue_purposes: [{ name: "Wedding" }],
+  };
+  const req = {
+    body: {
+      rows: [
+        {
+          owner_contact_name: "Venue Owner",
+          owner_contact_mobile: "9111111111",
+          owner_contact_email: " OWNER@EXAMPLE.TEST ",
+          name: "Heritage House",
+          city: "Pune",
+          state: "Maharashtra",
+          area: "Koregaon Park",
+          pincode: "411001",
+          suitable_for: ["Venue Bookings"],
+          category: "heritage",
+          subcategory: ["Haveli"],
+          address: "12 Heritage Road, Pune",
+          gst_number: "",
+          description: "Historic venue",
+          amenities: ["Parking"],
+          booking_purposes: ["Wedding"],
+          booking_restrictions: [],
+        },
+        { name: "Invalid row" },
+        {
+          owner_contact_name: "Venue Owner",
+          owner_contact_mobile: "9111111111",
+          owner_contact_email: "owner@example.test",
+          name: "Unknown Category House",
+          city: "Pune",
+          state: "Maharashtra",
+          suitable_for: ["Venue Bookings"],
+          category: "unknown-category",
+          subcategory: [],
+          address: "12 Heritage Road, Pune",
+          amenities: [],
+          booking_purposes: [],
+          booking_restrictions: [],
+        },
+      ],
+    },
+    client: {
+      from(table) {
+        return {
+          async select() {
+            return { data: references[table], error: null };
+          },
+        };
+      },
+      async rpc(name, args) {
+        calls.push({ name, args });
+        return {
+          data: [{ id: "venue-1", property_code: "VL-0001" }],
+          error: null,
+        };
+      },
+    },
+  };
+  const result = await invoke(req, importProperties);
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 1);
+  assert.deepEqual(result.body.results, [
+    { row: 2, success: true, venue_id: "venue-1", property_code: "VL-0001" },
+    { row: 3, success: false, error: "Row data is invalid or incomplete" },
+    { row: 4, success: false, error: "Category does not match the selected listing purpose" },
+  ]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "create_venue_with_owner_contact");
+  assert.equal(calls[0].args.p_venue.photos.length, 0);
+  assert.equal(calls[0].args.p_venue.status, undefined);
+  assert.equal(calls[0].args.p_contact_email, "owner@example.test");
+  assert.equal(calls[0].args.p_venue.owner_id, undefined);
 });
 
 test("owner contact update SQL is admin-only and never changes account profiles", async () => {

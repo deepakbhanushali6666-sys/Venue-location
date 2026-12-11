@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import { withLeadContacts } from "../lib/leadContacts.js";
 import { requireAdmin, requireAuth, type AuthedRequest } from "../middleware/auth.js";
 
@@ -6,6 +7,99 @@ export const adminRouter = Router();
 
 const AUDIT_COLUMNS = "id, action, entity_type, entity_id, entity_label, from_value, to_value, created_at, actor_id";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_IMPORT_ROWS = 1000;
+const IMPORT_CONCURRENCY = 10;
+const LISTING_PURPOSES = ["Venue Bookings", "Film Shooting Locations"];
+const BOOKING_RESTRICTIONS = [
+  "No night shoots",
+  "No alcohol",
+  "No loud music",
+  "No weddings",
+  "No parties",
+  "No overnight stay",
+  "No large crews",
+  "Other restrictions",
+];
+
+type VenueImportRow = {
+  owner_contact_name: string;
+  owner_contact_mobile: string;
+  owner_contact_email: string;
+  name: string;
+  city: string;
+  state: string;
+  area?: string;
+  pincode?: string;
+  suitable_for: string[];
+  category: string;
+  subcategory: string[];
+  film_category?: string;
+  film_subcategory?: string[];
+  address: string;
+  gst_number?: string;
+  description?: string;
+  amenities: string[];
+  booking_purposes: string[];
+  booking_restrictions: string[];
+};
+
+function isText(value: unknown, minLength: number, maxLength: number): value is string {
+  return typeof value === "string" && value.trim().length >= minLength && value.trim().length <= maxLength;
+}
+
+function isTextArray(value: unknown, maxItems = 50): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= maxItems &&
+    value.every((item) => typeof item === "string" && item.trim().length > 0 && item.length <= 120)
+  );
+}
+
+function validateVenueImportRow(value: unknown): value is VenueImportRow {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Record<string, unknown>;
+  return (
+    isText(row.owner_contact_name, 2, 80) &&
+    isText(row.owner_contact_mobile, 8, 15) &&
+    /^[0-9+\s-]+$/.test(row.owner_contact_mobile.trim()) &&
+    isText(row.owner_contact_email, 3, 120) &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.owner_contact_email.trim()) &&
+    isText(row.name, 2, 120) &&
+    isText(row.city, 1, 120) &&
+    isText(row.state, 1, 120) &&
+    (row.area === undefined || isText(row.area, 0, 120)) &&
+    (row.pincode === undefined ||
+      row.pincode === "" ||
+      (typeof row.pincode === "string" && /^[1-9][0-9]{5}$/.test(row.pincode))) &&
+    isTextArray(row.suitable_for, 2) &&
+    row.suitable_for.length > 0 &&
+    row.suitable_for.every((purpose) => LISTING_PURPOSES.includes(purpose)) &&
+    isText(row.category, 1, 120) &&
+    isTextArray(row.subcategory) &&
+    (row.film_category === undefined || isText(row.film_category, 1, 120)) &&
+    (row.film_subcategory === undefined || isTextArray(row.film_subcategory)) &&
+    isText(row.address, 5, 240) &&
+    (row.gst_number === undefined || isText(row.gst_number, 0, 20)) &&
+    (row.description === undefined || isText(row.description, 0, 600)) &&
+    isTextArray(row.amenities) &&
+    isTextArray(row.booking_purposes) &&
+    isTextArray(row.booking_restrictions)
+  );
+}
+
+function slugify(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80) || "venue";
+}
+
+function sameName(left: string, right: string) {
+  return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
+}
 
 // Admin: combined dashboard data (venues, leads, subscriptions, payments, audit log) in one call.
 adminRouter.get("/overview", requireAuth, requireAdmin, async (req: AuthedRequest, res, next) => {
@@ -149,6 +243,189 @@ adminRouter.patch(
       }
 
       res.json({ contact: data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.post(
+  "/properties/import",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const rows = (req.body as { rows?: unknown } | undefined)?.rows;
+      if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_IMPORT_ROWS) {
+        res.status(400).json({ error: `Upload between 1 and ${MAX_IMPORT_ROWS} venue rows` });
+        return;
+      }
+
+      const [categoriesResult, subcategoriesResult, locationsResult, amenitiesResult, purposesResult] =
+        await Promise.all([
+          req.client!.from("venue_categories").select("id, slug, kind"),
+          req.client!.from("venue_subcategories").select("category_id, name"),
+          req.client!.from("venue_locations").select("id, kind, name, state_id"),
+          req.client!.from("venue_amenities").select("name"),
+          req.client!.from("venue_purposes").select("name"),
+        ]);
+      for (const result of [
+        categoriesResult,
+        subcategoriesResult,
+        locationsResult,
+        amenitiesResult,
+        purposesResult,
+      ]) {
+        if (result.error) throw result.error;
+      }
+      const categories = categoriesResult.data ?? [];
+      const subcategories = subcategoriesResult.data ?? [];
+      const locations = locationsResult.data ?? [];
+      const amenities = amenitiesResult.data ?? [];
+      const purposes = purposesResult.data ?? [];
+
+      const results: Array<{
+        row: number;
+        success: boolean;
+        venue_id?: string;
+        property_code?: string;
+        error?: string;
+      }> = new Array(rows.length);
+      for (let batchStart = 0; batchStart < rows.length; batchStart += IMPORT_CONCURRENCY) {
+        await Promise.all(
+          rows.slice(batchStart, batchStart + IMPORT_CONCURRENCY).map(async (row, batchIndex) => {
+            const index = batchStart + batchIndex;
+            if (!validateVenueImportRow(row)) {
+              results[index] = {
+                row: index + 2,
+                success: false,
+                error: "Row data is invalid or incomplete",
+              };
+              return;
+            }
+
+            const filmOnly =
+              row.suitable_for.includes("Film Shooting Locations") &&
+              !row.suitable_for.includes("Venue Bookings");
+            const category = categories.find(
+              (item) => item.slug === row.category && item.kind === (filmOnly ? "film" : "venue"),
+            );
+            const filmCategory = row.film_category
+              ? categories.find((item) => item.slug === row.film_category && item.kind === "film")
+              : undefined;
+            const state = locations.find(
+              (item) => item.kind === "state" && sameName(item.name, row.state),
+            );
+            const city = locations.find(
+              (item) =>
+                item.kind === "city" &&
+                item.state_id === state?.id &&
+                sameName(item.name, row.city),
+            );
+            let referenceError: string | undefined;
+            if (!category) {
+              referenceError = "Category does not match the selected listing purpose";
+            } else if (
+              row.suitable_for.includes("Film Shooting Locations") &&
+              !filmCategory
+            ) {
+              referenceError = "A valid film category is required for film listings";
+            } else if (
+              row.subcategory.some(
+                (name) =>
+                  !subcategories.some(
+                    (item) => item.category_id === category.id && sameName(item.name, name),
+                  ),
+              )
+            ) {
+              referenceError = "A subcategory does not belong to the selected category";
+            } else if (
+              row.film_subcategory?.some(
+                (name) =>
+                  !filmCategory ||
+                  !subcategories.some(
+                    (item) =>
+                      item.category_id === filmCategory.id && sameName(item.name, name),
+                  ),
+              )
+            ) {
+              referenceError = "A film subcategory does not belong to the selected film category";
+            } else if (!state || !city) {
+              referenceError = "City and state must match the current location list";
+            } else if (
+              row.amenities.some((name) => !amenities.some((item) => sameName(item.name, name)))
+            ) {
+              referenceError = "An amenity does not match the current amenity list";
+            } else if (
+              row.booking_purposes.some(
+                (name) => !purposes.some((item) => sameName(item.name, name)),
+              )
+            ) {
+              referenceError = "A booking purpose does not match the current purpose list";
+            } else if (
+              row.booking_restrictions.some(
+                (name) => !BOOKING_RESTRICTIONS.some((item) => sameName(item, name)),
+              )
+            ) {
+              referenceError = "A booking restriction is not supported";
+            }
+            if (referenceError) {
+              results[index] = { row: index + 2, success: false, error: referenceError };
+              return;
+            }
+
+            const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
+            const payload = {
+              name: row.name.trim(),
+              slug: `${slugify(row.name)}-${suffix}`,
+              category: row.category.trim(),
+              subcategory: row.subcategory.map((item) => item.trim()),
+              film_category: row.film_category?.trim() || null,
+              film_subcategory: (row.film_subcategory ?? []).map((item) => item.trim()),
+              city: row.city.trim(),
+              state: row.state.trim(),
+              area: row.area?.trim() || null,
+              pincode: row.pincode?.trim() || null,
+              address: row.address.trim(),
+              description: row.description?.trim() || null,
+              gst_number: row.gst_number?.trim() || null,
+              amenities: row.amenities.map((item) => item.trim()),
+              suitable_for: row.suitable_for,
+              booking_purposes: row.booking_purposes.map((item) => item.trim()),
+              booking_restrictions: row.booking_restrictions.map((item) => item.trim()),
+              photos: [],
+            };
+            try {
+              const { data, error } = await req.client!.rpc("create_venue_with_owner_contact", {
+                p_venue: payload,
+                p_contact_name: row.owner_contact_name.trim(),
+                p_contact_mobile: row.owner_contact_mobile.trim(),
+                p_contact_email: row.owner_contact_email.trim().toLowerCase(),
+              });
+              if (error) throw error;
+              const venue = Array.isArray(data) ? data[0] : data;
+              if (!venue?.id) throw new Error("Venue creation returned no listing");
+              results[index] = {
+                row: index + 2,
+                success: true,
+                venue_id: venue.id,
+                property_code: venue.property_code,
+              };
+            } catch (error) {
+              results[index] = {
+                row: index + 2,
+                success: false,
+                error: error instanceof Error ? error.message : "Could not create venue",
+              };
+            }
+          }),
+        );
+      }
+
+      res.json({
+        imported: results.filter((result) => result.success).length,
+        results,
+      });
     } catch (err) {
       next(err);
     }

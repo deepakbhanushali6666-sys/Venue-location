@@ -27,6 +27,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
+import { Route as AuthenticatedBulkUploadRouteImport } from './routes/_authenticated/bulk-upload'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDeletionRequestsRouteImport } from './routes/_authenticated/deletion-requests'
 import { Route as AuthenticatedLeadAccessRouteImport } from './routes/_authenticated/lead-access'
@@ -127,6 +128,11 @@ const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedBulkUploadRoute = AuthenticatedBulkUploadRouteImport.update({
+  id: '/bulk-upload',
+  path: '/bulk-upload',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -200,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/team': typeof TeamRoute
   '/terms': typeof TermsRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
   '/lead-access': typeof AuthenticatedLeadAccessRoute
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/team': typeof TeamRoute
   '/terms': typeof TermsRoute
   '/admin': typeof AuthenticatedAdminRoute
+  '/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
   '/lead-access': typeof AuthenticatedLeadAccessRoute
@@ -260,6 +268,7 @@ export interface FileRoutesById {
   '/team': typeof TeamRoute
   '/terms': typeof TermsRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRoute
+  '/_authenticated/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
   '/_authenticated/lead-access': typeof AuthenticatedLeadAccessRoute
@@ -291,6 +300,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/terms'
     | '/admin'
+    | '/bulk-upload'
     | '/dashboard'
     | '/deletion-requests'
     | '/lead-access'
@@ -320,6 +330,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/terms'
     | '/admin'
+    | '/bulk-upload'
     | '/dashboard'
     | '/deletion-requests'
     | '/lead-access'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/team'
     | '/terms'
     | '/_authenticated/admin'
+    | '/_authenticated/bulk-upload'
     | '/_authenticated/dashboard'
     | '/_authenticated/deletion-requests'
     | '/_authenticated/lead-access'
@@ -512,6 +524,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/bulk-upload': {
+      id: '/_authenticated/bulk-upload'
+      path: '/bulk-upload'
+      fullPath: '/bulk-upload'
+      preLoaderRoute: typeof AuthenticatedBulkUploadRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/dashboard': {
       id: '/_authenticated/dashboard'
       path: '/dashboard'
@@ -587,6 +606,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRoute
+  AuthenticatedBulkUploadRoute: typeof AuthenticatedBulkUploadRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDeletionRequestsRoute: typeof AuthenticatedDeletionRequestsRoute
   AuthenticatedLeadAccessRoute: typeof AuthenticatedLeadAccessRoute
@@ -599,6 +619,7 @@ interface AuthenticatedRouteRouteChildren {
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRoute,
+  AuthenticatedBulkUploadRoute: AuthenticatedBulkUploadRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDeletionRequestsRoute: AuthenticatedDeletionRequestsRoute,
   AuthenticatedLeadAccessRoute: AuthenticatedLeadAccessRoute,
