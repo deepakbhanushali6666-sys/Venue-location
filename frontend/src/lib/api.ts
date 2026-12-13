@@ -273,6 +273,79 @@ export const getAdminOverview = () =>
     audit: Record<string, unknown>[];
   }>("/admin/overview");
 export const getAuditLog = () => get<{ audit: Record<string, unknown>[] }>("/admin/audit-log");
+export const getExcelUploadAccess = () =>
+  get<{ enabled: boolean; owner_admin_id: string | null }>("/admin/excel-upload-access");
+export type ExcelUploadMember = {
+  id: string;
+  full_name: string;
+  email: string;
+  mobile: string | null;
+};
+export type ExcelUploadMembership = {
+  uploader_id: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  profile: ExcelUploadMember | null;
+};
+export type ExcelUploadMemberPreview = {
+  member: ExcelUploadMember;
+  can_grant: boolean;
+  active: boolean;
+  linked_elsewhere: boolean;
+  is_admin: boolean;
+  is_team: boolean;
+};
+export type ExcelUploadActivityStats = {
+  total_uploads: number;
+  by_member: Array<{
+    uploader_id: string;
+    full_name: string;
+    email: string;
+    uploads: number;
+  }>;
+  by_day: Array<{ date: string; uploads: number }>;
+};
+export type ExcelVenueImportActivity = {
+  id: string;
+  venue_id: string | null;
+  uploader_id: string | null;
+  uploader_name: string;
+  uploader_email: string;
+  property_code: string;
+  venue_name: string;
+  city: string;
+  state: string;
+  created_at: string;
+  uploader: { id: string | null; full_name: string; email: string };
+  venue: {
+    id: string | null;
+    property_code: string;
+    name: string;
+    city: string;
+    state: string;
+  } | null;
+};
+export const getExcelUploadMembers = () =>
+  get<{ members: ExcelUploadMembership[] }>("/admin/excel-upload-team/members");
+export const previewExcelUploadMember = (email: string) =>
+  post<ExcelUploadMemberPreview>("/admin/excel-upload-team/preview", { email });
+export const grantExcelUploadMember = (userId: string) =>
+  post<{ member: ExcelUploadMember; active: boolean }>("/admin/excel-upload-team/members", {
+    user_id: userId,
+  });
+export const setExcelUploadMemberActive = (userId: string, active: boolean) =>
+  patch<{
+    membership: Pick<ExcelUploadMembership, "uploader_id" | "active" | "created_at" | "updated_at">;
+  }>(`/admin/excel-upload-team/members/${userId}`, { active });
+export const getExcelUploadActivity = (page = 0) =>
+  get<{
+    stats: ExcelUploadActivityStats;
+    imports: ExcelVenueImportActivity[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }>(`/admin/excel-upload-team/activity?page=${page}`);
 export type AdminProperty = {
   id: string;
   property_code: string;
@@ -289,9 +362,9 @@ export type AdminProperty = {
 export const getAdminProperties = () => get<{ properties: AdminProperty[] }>("/admin/properties");
 export type AdminPropertyContact = {
   venue_id: string;
-  contact_name: string;
-  contact_mobile: string;
-  contact_email: string;
+  contact_name: string | null;
+  contact_mobile: string | null;
+  contact_email: string | null;
 };
 export const updateAdminPropertyContact = (
   venueId: string,
@@ -299,9 +372,9 @@ export const updateAdminPropertyContact = (
 ) =>
   patch<{ contact: AdminPropertyContact }>(`/admin/properties/${venueId}/owner-contact`, contact);
 export type AdminVenueImportRow = {
-  owner_contact_name: string;
-  owner_contact_mobile: string;
-  owner_contact_email: string;
+  owner_contact_name?: string;
+  owner_contact_mobile?: string;
+  owner_contact_email?: string;
   name: string;
   city: string;
   state: string;

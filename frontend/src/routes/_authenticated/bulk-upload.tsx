@@ -31,9 +31,9 @@ export const Route = createFileRoute("/_authenticated/bulk-upload")({
 });
 
 const HEADERS = [
-  "Owner Name*",
-  "Owner Mobile*",
-  "Owner Email*",
+  "Owner Name",
+  "Owner Mobile",
+  "Owner Email",
   "Venue Name*",
   "State*",
   "City*",
@@ -51,7 +51,7 @@ const HEADERS = [
   "Booking Purposes",
   "Booking Restrictions",
 ];
-const HEADER_KEY = (value: string) => value.trim().toLowerCase();
+const HEADER_KEY = (value: string) => value.trim().replace(/\*$/, "").toLowerCase();
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_ROWS = 1000;
 const LISTING_PURPOSES = ["Venue Bookings", "Film Shooting Locations"];
@@ -158,11 +158,11 @@ function validateWorkbookRow(
       errors.push(`${label}: unknown value${invalid.length > 1 ? "s" : ""} ${invalid.join(", ")}`);
   };
 
-  if (ownerName.length < 2 || ownerName.length > 80)
-    errors.push("Owner Name must be 2–80 characters");
-  if (!/^[0-9+\s-]{8,15}$/.test(ownerMobile))
+  if (ownerName && (ownerName.length < 2 || ownerName.length > 80))
+    errors.push("Owner Name must be 2–80 characters when provided");
+  if (ownerMobile && !/^[0-9+\s-]{8,15}$/.test(ownerMobile))
     errors.push("Owner Mobile must be a valid 8–15 digit phone number");
-  if (ownerEmail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail))
+  if (ownerEmail && (ownerEmail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)))
     errors.push("Owner Email is invalid");
   if (venueName.length < 2 || venueName.length > 120)
     errors.push("Venue Name must be 2–120 characters");
@@ -214,9 +214,9 @@ function validateWorkbookRow(
     .map((name) => matchByName(metadata.purposes, name)?.name)
     .filter((item): item is string => Boolean(item));
   const payload: AdminVenueImportRow = {
-    owner_contact_name: ownerName,
-    owner_contact_mobile: ownerMobile,
-    owner_contact_email: ownerEmail,
+    ...(ownerName ? { owner_contact_name: ownerName } : {}),
+    ...(ownerMobile ? { owner_contact_mobile: ownerMobile } : {}),
+    ...(ownerEmail ? { owner_contact_email: ownerEmail } : {}),
     name: venueName,
     city: cityName,
     state: stateName,
@@ -254,7 +254,8 @@ function validateWorkbookRow(
 function BulkUploadPage() {
   const [userId, setUserId] = useState<string>();
   const [checked, setChecked] = useState(false);
-  const { isAdmin } = useRoles(userId);
+  const { isAdmin, isExcelUploader, loaded: rolesLoaded } = useRoles(userId);
+  const canUpload = isAdmin || isExcelUploader;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [venueCategories, setVenueCategories] = useState<CategoryRecord[]>([]);
@@ -275,7 +276,8 @@ function BulkUploadPage() {
   }, []);
 
   useEffect(() => {
-    if (!isAdmin) {
+    if (!rolesLoaded) return;
+    if (!canUpload) {
       setLoading(false);
       return;
     }
@@ -300,7 +302,7 @@ function BulkUploadPage() {
         ),
       )
       .finally(() => setLoading(false));
-  }, [isAdmin]);
+  }, [canUpload, rolesLoaded]);
 
   const metadata = useMemo(
     () => ({ venueCategories, filmCategories, amenities, locations, purposes }),
@@ -329,7 +331,7 @@ function BulkUploadPage() {
       ["Add one property per row on the Venue Listings sheet. Do not rename its headers."],
       ["Separate multiple values in list columns with commas or semicolons."],
       [
-        "Owner name, mobile, email, venue name, state, city, listing purpose, category and address are required.",
+        "Venue name, state, city, listing purpose, category and address are required. Owner name, mobile and email are optional.",
       ],
       [
         "For owner mobile and PIN Code, format the spreadsheet cells as Text to preserve leading zeroes.",
@@ -427,9 +429,6 @@ function BulkUploadPage() {
         headerRow.map((header, index): [string, number] => [header, index]),
       );
       const requiredHeaders = [
-        "Owner Name*",
-        "Owner Mobile*",
-        "Owner Email*",
         "Venue Name*",
         "State*",
         "City*",
@@ -501,14 +500,14 @@ function BulkUploadPage() {
     }
   };
 
-  if (!checked || loading) {
+  if (!checked || !rolesLoaded || loading) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-16 text-center text-muted-foreground">
         Loading Excel upload...
       </main>
     );
   }
-  if (!isAdmin) {
+  if (!canUpload) {
     return (
       <main className="mx-auto max-w-5xl px-4 py-16 text-center">
         <h1 className="font-display text-2xl font-bold text-navy">Admin access required</h1>
@@ -523,14 +522,19 @@ function BulkUploadPage() {
     <main className="min-h-screen bg-sand">
       <section className="bg-navy py-10 text-navy-foreground">
         <div className="mx-auto max-w-7xl px-4">
-          <Link to="/admin" className="text-sm font-bold text-gold underline">
-            Admin Panel
+          <Link
+            to={isAdmin ? "/admin" : "/dashboard"}
+            className="text-sm font-bold text-gold underline"
+          >
+            {isAdmin ? "Admin Panel" : "Dashboard"}
           </Link>
           <h1 className="mt-3 font-display text-3xl font-extrabold sm:text-4xl">
             Excel Venue Upload
           </h1>
           <p className="mt-2 max-w-3xl text-sm text-navy-foreground/80">
-            Import venue details from a spreadsheet. Photos remain a separate manual upload step.
+            Import venue details from a spreadsheet. Owner contact fields are optional and can be
+            added later by an admin. Uploads are recorded against the company account and attributed
+            to your staff login. Photos remain a separate manual upload step.
           </p>
         </div>
       </section>
@@ -566,8 +570,8 @@ function BulkUploadPage() {
               <Upload className="h-5 w-5" /> 2. Upload and preview
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Complete the Venue Listings sheet and upload the .xlsx file. Maximum {MAX_ROWS} rows
-              and 5 MB.
+              Complete the Venue Listings sheet and upload the .xlsx file. Owner name, mobile, and
+              email are optional and can be added later. Maximum {MAX_ROWS} rows and 5 MB.
             </p>
             <input
               ref={fileRef}

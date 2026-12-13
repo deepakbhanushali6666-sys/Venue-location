@@ -112,12 +112,16 @@ create index if not exists idx_venues_owner on public.venues(owner_id);
 create table if not exists public.venue_owner_contacts (
   venue_id uuid primary key references public.venues(id) on delete cascade,
   owner_id uuid not null references auth.users(id) on delete cascade,
-  contact_name text not null,
-  contact_mobile text not null,
-  contact_email text not null,
+  contact_name text,
+  contact_mobile text,
+  contact_email text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+alter table public.venue_owner_contacts
+  alter column contact_name drop not null,
+  alter column contact_mobile drop not null,
+  alter column contact_email drop not null;
 alter table public.venue_owner_contacts enable row level security;
 drop policy if exists "Owners and admins can view property contacts" on public.venue_owner_contacts;
 create policy "Owners and admins can view property contacts"
@@ -1040,11 +1044,12 @@ begin
   if not public.has_role(auth.uid(), 'admin') then
     raise exception 'Only admins can update property contact details' using errcode = '42501';
   end if;
-  if v_contact_name is null or length(v_contact_name) > 200
-     or v_contact_mobile is null or length(v_contact_mobile) > 40
-     or v_contact_email is null or length(v_contact_email) > 254
-     or v_contact_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
-    raise exception 'A valid owner name, phone number, and email address are required'
+  if length(coalesce(v_contact_name, '')) > 200
+     or length(coalesce(v_contact_mobile, '')) > 40
+     or length(coalesce(v_contact_email, '')) > 254
+     or (v_contact_email is not null
+         and v_contact_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$') then
+    raise exception 'Property contact details must be valid when provided'
       using errcode = '22023';
   end if;
 
@@ -1109,21 +1114,20 @@ declare
   v_columns text;
   v_values text;
   v_venue public.venues;
+  v_contact_name text := nullif(trim(p_contact_name), '');
+  v_contact_mobile text := nullif(trim(p_contact_mobile), '');
+  v_contact_email text := nullif(lower(trim(p_contact_email)), '');
 begin
   if auth.uid() is null then
     raise exception 'Authentication required' using errcode = '42501';
   end if;
 
-  if (
-    nullif(trim(coalesce(p_contact_name, '')), '') is not null
-    or nullif(trim(coalesce(p_contact_mobile, '')), '') is not null
-    or nullif(trim(coalesce(p_contact_email, '')), '') is not null
-  ) and (
-    nullif(trim(coalesce(p_contact_name, '')), '') is null
-    or nullif(trim(coalesce(p_contact_mobile, '')), '') is null
-    or nullif(trim(coalesce(p_contact_email, '')), '') is null
-  ) then
-    raise exception 'Owner name, phone, and email must all be provided together'
+  if length(coalesce(v_contact_name, '')) > 200
+     or length(coalesce(v_contact_mobile, '')) > 40
+     or length(coalesce(v_contact_email, '')) > 254
+     or (v_contact_email is not null
+         and v_contact_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$') then
+    raise exception 'Property contact details must be valid when provided'
       using errcode = '22023';
   end if;
 
@@ -1157,17 +1161,11 @@ begin
   using p_venue, auth.uid()
   into v_venue;
 
-  if nullif(trim(coalesce(p_contact_name, '')), '') is not null then
-    insert into public.venue_owner_contacts (
-      venue_id, owner_id, contact_name, contact_mobile, contact_email
-    ) values (
-      v_venue.id,
-      auth.uid(),
-      trim(p_contact_name),
-      trim(p_contact_mobile),
-      trim(p_contact_email)
-    );
-  end if;
+  insert into public.venue_owner_contacts (
+    venue_id, owner_id, contact_name, contact_mobile, contact_email
+  ) values (
+    v_venue.id, auth.uid(), v_contact_name, v_contact_mobile, v_contact_email
+  );
 
   return next v_venue;
 end;

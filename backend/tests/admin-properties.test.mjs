@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { adminRouter } from "../dist/routes/admin.routes.js";
+import { requireExcelUploadAccess } from "../dist/middleware/auth.js";
 
 const propertiesRoute = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties")
@@ -12,6 +13,15 @@ const updateOwnerContact = adminRouter.stack
   .route.stack.at(-1).handle;
 const importProperties = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties/import")
+  .route.stack.at(-1).handle;
+const previewExcelUploader = adminRouter.stack
+  .find((layer) => layer.route?.path === "/excel-upload-team/preview")
+  .route.stack.at(-1).handle;
+const addExcelUploader = adminRouter.stack
+  .find(
+    (layer) =>
+      layer.route?.path === "/excel-upload-team/members" && layer.route.methods.post,
+  )
   .route.stack.at(-1).handle;
 
 async function invoke(req, handler = listProperties) {
@@ -33,6 +43,194 @@ async function invoke(req, handler = listProperties) {
   );
   return result;
 }
+
+async function invokeMiddleware(req, middleware) {
+  const result = { status: 200 };
+  await middleware(
+    req,
+    {
+      status(code) {
+        result.status = code;
+        return this;
+      },
+      json(body) {
+        result.body = body;
+      },
+    },
+    () => {
+      result.next = true;
+    },
+  );
+  return result;
+}
+
+test("Excel upload access is separate from the broader team role", async () => {
+  const teamOnly = await invokeMiddleware(
+    { user: { isAdmin: false, isTeam: true, isExcelUploader: false } },
+    requireExcelUploadAccess,
+  );
+  assert.equal(teamOnly.status, 403);
+  assert.equal(teamOnly.next, undefined);
+
+  const uploader = await invokeMiddleware(
+    { user: { isAdmin: false, isTeam: false, isExcelUploader: true } },
+    requireExcelUploadAccess,
+  );
+  assert.equal(uploader.next, true);
+});
+
+test("Excel uploader preview requires an existing account and returns its details", async () => {
+  let queries = 0;
+  const invalid = await invoke(
+    {
+      user: { id: "00000000-0000-4000-8000-000000000001" },
+      body: { email: "not-an-email" },
+      client: {
+        from() {
+          queries += 1;
+          throw new Error("Invalid email should not query accounts");
+        },
+      },
+    },
+    previewExcelUploader,
+  );
+  assert.equal(invalid.status, 400);
+  assert.equal(queries, 0);
+
+  const profile = {
+    id: "00000000-0000-4000-8000-000000000002",
+    full_name: "New Uploader",
+    email: "uploader@example.test",
+    mobile: "9111111111",
+  };
+  const result = await invoke(
+    {
+      user: { id: "00000000-0000-4000-8000-000000000001" },
+      body: { email: "UPLOADER@EXAMPLE.TEST" },
+      client: {
+        from(table) {
+          const query = {
+            select() {
+              return this;
+            },
+            ilike() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            async in() {
+              return { data: [], error: null };
+            },
+            async maybeSingle() {
+              if (table === "profiles") return { data: profile, error: null };
+              return { data: null, error: null };
+            },
+          };
+          return query;
+        },
+      },
+    },
+    previewExcelUploader,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.can_grant, true);
+  assert.equal(result.body.member.full_name, "New Uploader");
+});
+
+test("Excel upload membership grants are scoped to the requesting admin", async () => {
+  const userId = "00000000-0000-4000-8000-000000000002";
+  const adminId = "00000000-0000-4000-8000-000000000001";
+  const profile = {
+    id: userId,
+    full_name: "New Uploader",
+    email: "uploader@example.test",
+    mobile: "9111111111",
+  };
+  let upserted;
+  const result = await invoke(
+    {
+      user: { id: adminId },
+      body: { user_id: userId },
+      client: {
+        from(table) {
+          const query = {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            async in() {
+              return { data: [], error: null };
+            },
+            async maybeSingle() {
+              if (table === "profiles") return { data: profile, error: null };
+              return { data: null, error: null };
+            },
+            async upsert(values) {
+              upserted = values;
+              return { error: null };
+            },
+          };
+          return query;
+        },
+      },
+    },
+    addExcelUploader,
+  );
+  assert.equal(result.status, 201);
+  assert.equal(upserted.uploader_id, userId);
+  assert.equal(upserted.owner_admin_id, adminId);
+  assert.equal(upserted.added_by, adminId);
+  assert.equal(upserted.active, true);
+});
+
+test("Excel upload membership cannot be granted to a broader Team-role account", async () => {
+  const result = await invoke(
+    {
+      user: { id: "00000000-0000-4000-8000-000000000001" },
+      body: { user_id: "00000000-0000-4000-8000-000000000002" },
+      client: {
+        from(table) {
+          return {
+            select() {
+              return this;
+            },
+            eq() {
+              return this;
+            },
+            async in() {
+              return {
+                data: table === "user_roles" ? [{ role: "team" }] : [],
+                error: null,
+              };
+            },
+            async maybeSingle() {
+              return {
+                data:
+                  table === "profiles"
+                    ? {
+                        id: "00000000-0000-4000-8000-000000000002",
+                        full_name: "Existing Team Member",
+                        email: "team@example.test",
+                      }
+                    : null,
+                error: null,
+              };
+            },
+            async upsert() {
+              throw new Error("Team-role account must not be granted upload-only access");
+            },
+          };
+        },
+      },
+    },
+    addExcelUploader,
+  );
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /existing Team role/);
+});
 
 test("property codes use owner contacts saved on each property", async () => {
   const calls = [];
@@ -182,6 +380,46 @@ test("owner contact updates validate input and use the admin-only database funct
   });
 });
 
+test("owner contact updates allow individual fields to be cleared or added", async () => {
+  const calls = [];
+  const venueId = "00000000-0000-4000-8000-000000000001";
+  const result = await invoke(
+    {
+      params: { venueId },
+      body: { contact_name: "", contact_email: "NEW@EXAMPLE.TEST" },
+      client: {
+        async rpc(name, args) {
+          calls.push({ name, args });
+          return {
+            data: {
+              venue_id: venueId,
+              contact_name: null,
+              contact_mobile: null,
+              contact_email: "new@example.test",
+            },
+            error: null,
+          };
+        },
+      },
+    },
+    updateOwnerContact,
+  );
+  assert.equal(result.error, undefined);
+  assert.deepEqual(calls, [
+    {
+      name: "admin_update_venue_owner_contact",
+      args: {
+        p_venue_id: venueId,
+        p_contact_name: "",
+        p_contact_mobile: "",
+        p_contact_email: "new@example.test",
+      },
+    },
+  ]);
+  assert.equal(result.body.contact.contact_name, null);
+  assert.equal(result.body.contact.contact_email, "new@example.test");
+});
+
 test("bulk venue imports enforce the row limit before creating listings", async () => {
   let rpcCalls = 0;
   const result = await invoke(
@@ -232,6 +470,11 @@ test("bulk venue imports accept up to 1000 rows with bounded parallel creation",
   const result = await invoke(
     {
       body: { rows: Array.from({ length: 1000 }, () => ({ ...validRow })) },
+      user: {
+        id: "00000000-0000-4000-8000-000000000001",
+        isAdmin: true,
+        excelUploadOwnerAdminId: null,
+      },
       client: {
         from(table) {
           return {
@@ -240,8 +483,10 @@ test("bulk venue imports accept up to 1000 rows with bounded parallel creation",
             },
           };
         },
-        async rpc() {
+        async rpc(name, args) {
           rpcCalls += 1;
+          assert.equal(name, "create_excel_import_venue");
+          assert.equal(args.p_owner_admin_id, "00000000-0000-4000-8000-000000000001");
           inFlight += 1;
           maxInFlight = Math.max(maxInFlight, inFlight);
           await new Promise((resolve) => setImmediate(resolve));
@@ -272,6 +517,11 @@ test("bulk venue imports validate each row and create pending listings without p
     venue_purposes: [{ name: "Wedding" }],
   };
   const req = {
+    user: {
+      id: "00000000-0000-4000-8000-000000000001",
+      isAdmin: true,
+      excelUploadOwnerAdminId: null,
+    },
     body: {
       rows: [
         {
@@ -337,11 +587,156 @@ test("bulk venue imports validate each row and create pending listings without p
     { row: 4, success: false, error: "Category does not match the selected listing purpose" },
   ]);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].name, "create_venue_with_owner_contact");
+  assert.equal(calls[0].name, "create_excel_import_venue");
+  assert.equal(calls[0].args.p_owner_admin_id, "00000000-0000-4000-8000-000000000001");
   assert.equal(calls[0].args.p_venue.photos.length, 0);
   assert.equal(calls[0].args.p_venue.status, undefined);
   assert.equal(calls[0].args.p_contact_email, "owner@example.test");
   assert.equal(calls[0].args.p_venue.owner_id, undefined);
+});
+
+test("bulk venue imports accept missing property contact details", async () => {
+  const calls = [];
+  const references = {
+    venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
+    venue_subcategories: [],
+    venue_locations: [
+      { id: "state-1", kind: "state", name: "Maharashtra", state_id: null },
+      { id: "city-1", kind: "city", name: "Pune", state_id: "state-1" },
+    ],
+    venue_amenities: [],
+    venue_purposes: [],
+  };
+  const result = await invoke(
+    {
+      body: {
+        rows: [
+          {
+            name: "Heritage House",
+            city: "Pune",
+            state: "Maharashtra",
+            suitable_for: ["Venue Bookings"],
+            category: "heritage",
+            subcategory: [],
+            address: "12 Heritage Road, Pune",
+            amenities: [],
+            booking_purposes: [],
+            booking_restrictions: [],
+          },
+        ],
+      },
+      user: {
+        id: "00000000-0000-4000-8000-000000000001",
+        isAdmin: true,
+        excelUploadOwnerAdminId: null,
+      },
+      client: {
+        from(table) {
+          return {
+            async select() {
+              return { data: references[table], error: null };
+            },
+          };
+        },
+        async rpc(name, args) {
+          calls.push({ name, args });
+          return { data: [{ id: "venue-1", property_code: "VL-0001" }], error: null };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "create_excel_import_venue");
+  assert.equal(calls[0].args.p_owner_admin_id, "00000000-0000-4000-8000-000000000001");
+  assert.equal(calls[0].args.p_contact_name, null);
+  assert.equal(calls[0].args.p_contact_mobile, null);
+  assert.equal(calls[0].args.p_contact_email, null);
+});
+
+test("Excel-only uploaders import venues under the granting admin account", async () => {
+  const ownerAdminId = "00000000-0000-4000-8000-000000000001";
+  const calls = [];
+  const references = {
+    venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
+    venue_subcategories: [],
+    venue_locations: [
+      { id: "state-1", kind: "state", name: "Maharashtra", state_id: null },
+      { id: "city-1", kind: "city", name: "Pune", state_id: "state-1" },
+    ],
+    venue_amenities: [],
+    venue_purposes: [],
+  };
+  const result = await invoke(
+    {
+      user: {
+        id: "00000000-0000-4000-8000-000000000002",
+        isAdmin: false,
+        isExcelUploader: true,
+        excelUploadOwnerAdminId: ownerAdminId,
+      },
+      body: {
+        rows: [
+          {
+            name: "Heritage House",
+            city: "Pune",
+            state: "Maharashtra",
+            suitable_for: ["Venue Bookings"],
+            category: "heritage",
+            subcategory: [],
+            address: "12 Heritage Road, Pune",
+            amenities: [],
+            booking_purposes: [],
+            booking_restrictions: [],
+          },
+        ],
+      },
+      client: {
+        from(table) {
+          return {
+            async select() {
+              return { data: references[table], error: null };
+            },
+          };
+        },
+        async rpc(name, args) {
+          calls.push({ name, args });
+          return { data: [{ id: "venue-1", property_code: "VL-0001" }], error: null };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 1);
+  assert.equal(calls[0].name, "create_excel_import_venue");
+  assert.equal(calls[0].args.p_owner_admin_id, ownerAdminId);
+});
+
+test("Excel upload import refuses to proceed without an assigned admin account", async () => {
+  let rpcCalls = 0;
+  const result = await invoke(
+    {
+      user: {
+        id: "00000000-0000-4000-8000-000000000002",
+        isAdmin: false,
+        isExcelUploader: false,
+        excelUploadOwnerAdminId: null,
+      },
+      body: { rows: [{}] },
+      client: {
+        async rpc() {
+          rpcCalls += 1;
+          return { data: [], error: null };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.status, 403);
+  assert.equal(rpcCalls, 0);
 });
 
 test("owner contact update SQL is admin-only and never changes account profiles", async () => {
@@ -352,11 +747,27 @@ test("owner contact update SQL is admin-only and never changes account profiles"
       .split("$$;")[0];
     assert.match(updateFunction, /public\.has_role\(auth\.uid\(\), 'admin'\)/);
     assert.match(updateFunction, /insert into public\.venue_owner_contacts/i);
+    assert.match(updateFunction, /contact_name = excluded\.contact_name/i);
+    assert.match(sql, /alter column contact_name drop not null/i);
+    assert.match(sql, /alter column contact_mobile drop not null/i);
+    assert.match(sql, /alter column contact_email drop not null/i);
     assert.doesNotMatch(updateFunction, /update public\.profiles/i);
     assert.match(
       sql,
       /grant execute on function public\.admin_update_venue_owner_contact\(uuid, text, text, text\)\s+to authenticated/,
     );
+  }
+});
+
+test("bulk venue creation stores property records even when all contact details are missing", async () => {
+  for (const file of ["../../supabase/migration.sql", "../../supabase/verified_listing_payment.sql"]) {
+    const sql = await readFile(new URL(file, import.meta.url), "utf8");
+    const creationFunction = sql
+      .split("create or replace function public.create_venue_with_owner_contact")[1]
+      .split("$$;")[0];
+    assert.match(creationFunction, /insert into public\.venue_owner_contacts/i);
+    assert.match(creationFunction, /v_contact_name,\s*v_contact_mobile,\s*v_contact_email/i);
+    assert.doesNotMatch(creationFunction, /if nullif\(trim\(coalesce\(p_contact_name/);
   }
 });
 
@@ -391,4 +802,28 @@ test("direct venue creation stores venue and private contacts in one database fu
     assert.match(creationFunction, /insert into public\.venues/i);
     assert.match(creationFunction, /insert into public\.venue_owner_contacts/i);
   }
+});
+
+test("Excel upload team SQL limits access and records every imported venue", async () => {
+  const sql = await readFile(
+    new URL("../../supabase/excel_upload_team.sql", import.meta.url),
+    "utf8",
+  );
+  const importFunction = sql
+    .split("create or replace function public.create_excel_import_venue")[1]
+    .split("$$;")[0];
+  assert.match(sql, /alter table public\.excel_upload_memberships enable row level security/i);
+  assert.match(sql, /uploader_id = auth\.uid\(\)/i);
+  assert.match(sql, /public\.has_role\(auth\.uid\(\), 'admin'\)/i);
+  assert.match(importFunction, /membership\.active/i);
+  assert.match(importFunction, /owner_id, status/i);
+  assert.match(importFunction, /excel_venue_imports \(\s*venue_id, owner_admin_id, uploader_id,/i);
+  assert.match(importFunction, /uploader_name, uploader_email/i);
+  assert.match(importFunction, /v_venue\.property_code, v_venue\.name, v_venue\.city, v_venue\.state/i);
+  assert.match(importFunction, /attribute\.attname = any \(array\[/i);
+  assert.match(
+    sql,
+    /grant execute on function public\.create_excel_import_venue\(uuid, jsonb, text, text, text\)\s+to authenticated/i,
+  );
+  assert.match(sql, /create or replace function public\.get_excel_upload_activity/i);
 });

@@ -26,15 +26,19 @@ import { PhotoUploader } from "@/components/site/PhotoUploader";
 import { SubscriptionPanel } from "@/components/site/SubscriptionPanel";
 import { ReviewsPanel } from "@/components/site/ReviewsPanel";
 
-
-
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
     meta: [
       { title: "Owner Dashboard | VENUES LOCATION" },
-      { name: "description", content: "Manage your venue listing, enquiries and annual subscription." },
+      {
+        name: "description",
+        content: "Manage your venue listing, enquiries and annual subscription.",
+      },
       { property: "og:title", content: "Owner Dashboard | VENUES LOCATION" },
-      { property: "og:description", content: "Manage your venue listing, enquiries and subscription." },
+      {
+        property: "og:description",
+        content: "Manage your venue listing, enquiries and subscription.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex" },
@@ -43,7 +47,14 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: OwnerDashboard,
 });
 
-const LEAD_STATUSES = ["New", "Contacted", "Negotiation", "Site Visit", "Booked", "Closed"] as const;
+const LEAD_STATUSES = [
+  "New",
+  "Contacted",
+  "Negotiation",
+  "Site Visit",
+  "Booked",
+  "Closed",
+] as const;
 
 type VenueRow = {
   id: string;
@@ -91,7 +102,7 @@ const input =
 function OwnerDashboard() {
   const navigate = useNavigate();
   const [userId, setUserId] = useState<string>();
-  const { isAdmin, isTeam } = useRoles(userId);
+  const { isAdmin, isTeam, isExcelUploader } = useRoles(userId);
   const [venues, setVenues] = useState<VenueRow[]>([]);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [sub, setSub] = useState<AccountSubscription | null>(null);
@@ -115,12 +126,13 @@ function OwnerDashboard() {
       setUserId(uid);
       if (!uid) return;
 
-      const [{ venues: v }, { subscription: s }, { leads: l }, { requests: cr }] = await Promise.all([
-        listMyVenues(),
-        getMySubscription(),
-        listLeads(),
-        listMyLeadContactRequests(),
-      ]);
+      const [{ venues: v }, { subscription: s }, { leads: l }, { requests: cr }] =
+        await Promise.all([
+          listMyVenues(),
+          getMySubscription(),
+          listLeads(),
+          listMyLeadContactRequests(),
+        ]);
       setVenues(v as unknown as VenueRow[]);
       setSub(s);
       setLeads(l as unknown as LeadRow[]);
@@ -209,7 +221,13 @@ function OwnerDashboard() {
   };
 
   const removeLead = async (lead: LeadRow) => {
-    if (!isAdmin || !window.confirm(`Delete enquiry ${lead.lead_code} for ${lead.customer_name}? This cannot be undone.`)) return;
+    if (
+      !isAdmin ||
+      !window.confirm(
+        `Delete enquiry ${lead.lead_code} for ${lead.customer_name}? This cannot be undone.`,
+      )
+    )
+      return;
     setDeletingLead(lead.id);
     try {
       await deleteLead(lead.id);
@@ -254,7 +272,10 @@ function OwnerDashboard() {
     }
     try {
       const { request } = await requestLeadContactAccess(lead.venue_id);
-      setContactRequests((rows) => [...rows.filter((r) => r.venue_id !== request.venue_id), request]);
+      setContactRequests((rows) => [
+        ...rows.filter((r) => r.venue_id !== request.venue_id),
+        request,
+      ]);
       toast.success("Contact access requested. The admin will review it.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not request contact access");
@@ -297,7 +318,18 @@ function OwnerDashboard() {
                 Admin Panel
               </Link>
             )}
-            <button onClick={signOut} className="rounded-md border border-border px-4 py-2 text-sm font-bold text-navy">
+            {isExcelUploader && !isAdmin && (
+              <Link
+                to="/bulk-upload"
+                className="rounded-md bg-gold px-4 py-2 text-sm font-bold text-gold-foreground"
+              >
+                Excel Venue Upload
+              </Link>
+            )}
+            <button
+              onClick={signOut}
+              className="rounded-md border border-border px-4 py-2 text-sm font-bold text-navy"
+            >
               Sign Out
             </button>
           </div>
@@ -315,7 +347,6 @@ function OwnerDashboard() {
         {/* Subscription */}
         {userId && <SubscriptionPanel userId={userId} sub={sub} onChange={() => void load()} />}
 
-
         {/* Venues */}
         <section className="mt-8 rounded-xl border border-border bg-card p-6 shadow-panel">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -324,7 +355,11 @@ function OwnerDashboard() {
               {showForm && editing && (
                 <button
                   type="button"
-                  onClick={() => { setEditing(null); setShowForm(false); setPhotos([]); }}
+                  onClick={() => {
+                    setEditing(null);
+                    setShowForm(false);
+                    setPhotos([]);
+                  }}
                   aria-label="Cancel editing venue"
                   title="Cancel editing venue"
                   className="rounded-md border border-border p-2 text-navy hover:bg-secondary"
@@ -343,13 +378,25 @@ function OwnerDashboard() {
 
           {!isAdmin && (
             <p className="mt-2 text-sm text-muted-foreground">
-              To remove a venue, email its name to <a href={`mailto:${CONTACT.email}`} className="font-semibold text-navy underline hover:text-gold">the admin</a>.
+              To remove a venue, email its name to{" "}
+              <a
+                href={`mailto:${CONTACT.email}`}
+                className="font-semibold text-navy underline hover:text-gold"
+              >
+                the admin
+              </a>
+              .
             </p>
           )}
 
           {showForm && editing && (
             <form key={editing.id} onSubmit={saveVenue} className="mt-5 grid gap-3 sm:grid-cols-2">
-              <input name="name" placeholder="Venue name" defaultValue={editing?.name} className={input} />
+              <input
+                name="name"
+                placeholder="Venue name"
+                defaultValue={editing?.name}
+                className={input}
+              />
               <select
                 name="category"
                 value={editingCategorySlug}
@@ -371,16 +418,23 @@ function OwnerDashboard() {
                 if (subcategoryOptions.length === 0) return null;
                 return (
                   <fieldset className={`${input} sm:col-span-2 h-auto border-border`}>
-                    <legend className="px-1 text-xs font-bold uppercase tracking-wide text-navy">Subcategories</legend>
+                    <legend className="px-1 text-xs font-bold uppercase tracking-wide text-navy">
+                      Subcategories
+                    </legend>
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {subcategoryOptions.map((s) => (
-                        <label key={s.id} className="flex items-center gap-2 text-sm text-foreground/85">
+                        <label
+                          key={s.id}
+                          className="flex items-center gap-2 text-sm text-foreground/85"
+                        >
                           <input
                             type="checkbox"
                             checked={editingSubcategories.includes(s.name)}
                             onChange={(event) =>
                               setEditingSubcategories((current) =>
-                                event.target.checked ? [...current, s.name] : current.filter((item) => item !== s.name),
+                                event.target.checked
+                                  ? [...current, s.name]
+                                  : current.filter((item) => item !== s.name),
                               )
                             }
                             className="size-4 accent-gold"
@@ -392,11 +446,40 @@ function OwnerDashboard() {
                   </fieldset>
                 );
               })()}
-              <StateCityFields key={editing?.id} initialState={editing?.state ?? ""} initialCity={editing?.city ?? ""} className={input} />
-              <input name="area" placeholder="Area / Locality" defaultValue={editing?.area} className={input} />
-              <input name="pincode" placeholder="PIN Code (optional)" defaultValue={editing?.pincode} inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" className={input} />
-              <input name="parking" placeholder="Parking (e.g. 120 cars)" defaultValue={editing?.parking} className={input} />
-              <input name="capacity" type="number" placeholder="Guest capacity" defaultValue={editing?.capacity} className={input} />
+              <StateCityFields
+                key={editing?.id}
+                initialState={editing?.state ?? ""}
+                initialCity={editing?.city ?? ""}
+                className={input}
+              />
+              <input
+                name="area"
+                placeholder="Area / Locality"
+                defaultValue={editing?.area}
+                className={input}
+              />
+              <input
+                name="pincode"
+                placeholder="PIN Code (optional)"
+                defaultValue={editing?.pincode}
+                inputMode="numeric"
+                maxLength={6}
+                pattern="[1-9][0-9]{5}"
+                className={input}
+              />
+              <input
+                name="parking"
+                placeholder="Parking (e.g. 120 cars)"
+                defaultValue={editing?.parking}
+                className={input}
+              />
+              <input
+                name="capacity"
+                type="number"
+                placeholder="Guest capacity"
+                defaultValue={editing?.capacity}
+                className={input}
+              />
               <input
                 name="starting_price"
                 type="number"
@@ -404,8 +487,18 @@ function OwnerDashboard() {
                 defaultValue={editing?.starting_price}
                 className={input}
               />
-              <input name="video_url" placeholder="YouTube video link" defaultValue={editing?.video_url} className={input} />
-              <input name="map_query" placeholder="Google Maps location" defaultValue={editing?.map_query} className={input} />
+              <input
+                name="video_url"
+                placeholder="YouTube video link"
+                defaultValue={editing?.video_url}
+                className={input}
+              />
+              <input
+                name="map_query"
+                placeholder="Google Maps location"
+                defaultValue={editing?.map_query}
+                className={input}
+              />
               <input
                 name="amenities"
                 placeholder="Amenities (comma separated)"
@@ -418,9 +511,14 @@ function OwnerDashboard() {
                   value={photos}
                   onChange={setPhotos}
                   maxPhotos={sub?.photo_limit ?? 10}
-                  onUpgrade={(sub?.photo_limit ?? 10) < 60
-                    ? () => document.getElementById("account-subscription")?.scrollIntoView({ behavior: "smooth" })
-                    : undefined}
+                  onUpgrade={
+                    (sub?.photo_limit ?? 10) < 60
+                      ? () =>
+                          document
+                            .getElementById("account-subscription")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                      : undefined
+                  }
                 />
               )}
 
@@ -443,7 +541,9 @@ function OwnerDashboard() {
           <div className="mt-5 max-h-136 space-y-3 overflow-y-auto overscroll-contain pr-1">
             {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
             {!loading && venues.length === 0 && (
-              <p className="text-sm text-muted-foreground">No venues yet. Add your first listing above.</p>
+              <p className="text-sm text-muted-foreground">
+                No venues yet. Add your first listing above.
+              </p>
             )}
             {venues.map((v) => (
               <div
@@ -452,11 +552,16 @@ function OwnerDashboard() {
               >
                 <div>
                   <div className="font-bold text-navy">
-                    {v.property_code && <span className="mr-2 font-mono text-gold">{v.property_code}</span>}
+                    {v.property_code && (
+                      <span className="mr-2 font-mono text-gold">{v.property_code}</span>
+                    )}
                     {v.name}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {[v.area, v.city, v.pincode ? `PIN ${v.pincode}` : ""].filter(Boolean).join(", ")} · {v.capacity} guests · ₹{v.starting_price.toLocaleString("en-IN")}
+                    {[v.area, v.city, v.pincode ? `PIN ${v.pincode}` : ""]
+                      .filter(Boolean)
+                      .join(", ")}{" "}
+                    · {v.capacity} guests · ₹{v.starting_price.toLocaleString("en-IN")}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -525,80 +630,92 @@ function OwnerDashboard() {
                 {leads.map((l) => {
                   const contactRequest = contactRequests.find((r) => r.venue_id === l.venue_id);
                   return (
-                  <tr key={l.id} className="border-t border-border">
-                    <td className="whitespace-nowrap px-3 py-3 font-bold text-navy">{l.lead_code}</td>
-                    <td className="whitespace-nowrap px-3 py-3 font-semibold text-navy">{l.property_code || "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{l.customer_name}</td>
-                    <td className={`whitespace-nowrap px-3 py-3 ${l.contact_unlocked ? "" : "text-muted-foreground"}`}>
-                      {l.mobile || "—"}
-                    </td>
-                    <td className={`whitespace-nowrap px-3 py-3 ${l.contact_unlocked ? "" : "text-muted-foreground"}`}>
-                      {l.email || "—"}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-3">{l.venue_name || "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{l.purpose}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{l.event_date ?? "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{formatBudget(l.budget) || "—"}</td>
-                    <td className="px-3 py-3">
-                      {isTeam && !isAdmin ? (
-                        <span className="font-semibold text-navy">{l.status}</span>
-                      ) : (
-                        <select
-                          value={l.status}
-                          onChange={(e) => updateLead(l.id, e.target.value as (typeof LEAD_STATUSES)[number])}
-                          className="rounded-md border border-border bg-background px-2 py-1 text-xs"
-                        >
-                          {LEAD_STATUSES.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    {isAdmin ? (
-                      <td className="px-3 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void removeLead(l)}
-                          disabled={deletingLead === l.id}
-                          aria-label={`Delete enquiry ${l.lead_code}`}
-                          title={`Delete enquiry ${l.lead_code}`}
-                          className="rounded-md p-1.5 text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
+                    <tr key={l.id} className="border-t border-border">
+                      <td className="whitespace-nowrap px-3 py-3 font-bold text-navy">
+                        {l.lead_code}
                       </td>
-                    ) : (
-                      <td className="px-3 py-3 text-right">
-                        <div className="flex flex-col items-end gap-1">
-                          {!l.contact_unlocked &&
-                            (contactRequest?.status === "pending" ? (
-                              <span className="text-xs font-bold text-muted-foreground">
-                                Contact request pending
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => void requestContactAccess(l)}
-                                className="text-xs font-bold text-gold"
-                              >
-                                {contactRequest?.status === "rejected"
-                                  ? "Request contact again"
-                                  : "Request contact details"}
-                              </button>
+                      <td className="whitespace-nowrap px-3 py-3 font-semibold text-navy">
+                        {l.property_code || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">{l.customer_name}</td>
+                      <td
+                        className={`whitespace-nowrap px-3 py-3 ${l.contact_unlocked ? "" : "text-muted-foreground"}`}
+                      >
+                        {l.mobile || "—"}
+                      </td>
+                      <td
+                        className={`whitespace-nowrap px-3 py-3 ${l.contact_unlocked ? "" : "text-muted-foreground"}`}
+                      >
+                        {l.email || "—"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3">{l.venue_name || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{l.purpose}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{l.event_date ?? "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-3">
+                        {formatBudget(l.budget) || "—"}
+                      </td>
+                      <td className="px-3 py-3">
+                        {isTeam && !isAdmin ? (
+                          <span className="font-semibold text-navy">{l.status}</span>
+                        ) : (
+                          <select
+                            value={l.status}
+                            onChange={(e) =>
+                              updateLead(l.id, e.target.value as (typeof LEAD_STATUSES)[number])
+                            }
+                            className="rounded-md border border-border bg-background px-2 py-1 text-xs"
+                          >
+                            {LEAD_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
                             ))}
+                          </select>
+                        )}
+                      </td>
+                      {isAdmin ? (
+                        <td className="px-3 py-3 text-right">
                           <button
                             type="button"
-                            onClick={() => void requestLeadDeletion(l)}
-                            className="text-xs font-bold text-destructive"
+                            onClick={() => void removeLead(l)}
+                            disabled={deletingLead === l.id}
+                            aria-label={`Delete enquiry ${l.lead_code}`}
+                            title={`Delete enquiry ${l.lead_code}`}
+                            className="rounded-md p-1.5 text-destructive hover:bg-destructive/10 disabled:opacity-50"
                           >
-                            Request Delete
+                            <Trash2 className="size-4" />
                           </button>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
+                        </td>
+                      ) : (
+                        <td className="px-3 py-3 text-right">
+                          <div className="flex flex-col items-end gap-1">
+                            {!l.contact_unlocked &&
+                              (contactRequest?.status === "pending" ? (
+                                <span className="text-xs font-bold text-muted-foreground">
+                                  Contact request pending
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void requestContactAccess(l)}
+                                  className="text-xs font-bold text-gold"
+                                >
+                                  {contactRequest?.status === "rejected"
+                                    ? "Request contact again"
+                                    : "Request contact details"}
+                                </button>
+                              ))}
+                            <button
+                              type="button"
+                              onClick={() => void requestLeadDeletion(l)}
+                              className="text-xs font-bold text-destructive"
+                            >
+                              Request Delete
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
                   );
                 })}
                 {leads.length === 0 && (
