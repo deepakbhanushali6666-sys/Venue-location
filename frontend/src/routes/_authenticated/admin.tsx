@@ -674,6 +674,12 @@ function AdminPanel() {
               Excel Upload Team & Activity
             </Link>
             <Link
+              to="/verification-team"
+              className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
+            >
+              Verification Team
+            </Link>
+            <Link
               to="/visitors"
               className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
             >

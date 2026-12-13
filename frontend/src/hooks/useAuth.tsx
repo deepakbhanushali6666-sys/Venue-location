@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { getExcelUploadAccess } from "@/lib/api";
+import { getExcelUploadAccess, getExcelVerificationAccess } from "@/lib/api";
 
 export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
@@ -25,12 +25,14 @@ export function useAuth() {
 export function useRoles(userId: string | undefined) {
   const [roles, setRoles] = useState<string[]>([]);
   const [isExcelUploader, setIsExcelUploader] = useState(false);
+  const [isExcelVerifier, setIsExcelVerifier] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (!userId) {
       setRoles([]);
       setIsExcelUploader(false);
+      setIsExcelVerifier(false);
       setLoaded(false);
       return;
     }
@@ -38,10 +40,12 @@ export function useRoles(userId: string | undefined) {
     Promise.all([
       supabase.from("user_roles").select("role").eq("user_id", userId),
       getExcelUploadAccess().catch(() => ({ enabled: false, owner_admin_id: null })),
-    ]).then(([{ data }, uploadAccess]) => {
+      getExcelVerificationAccess().catch(() => ({ enabled: false, is_admin: false })),
+    ]).then(([{ data }, uploadAccess, verificationAccess]) => {
       if (cancelled) return;
       setRoles((data ?? []).map((row) => String(row.role)));
       setIsExcelUploader(uploadAccess.enabled);
+      setIsExcelVerifier(verificationAccess.enabled);
       setLoaded(true);
     });
     return () => {
@@ -51,7 +55,14 @@ export function useRoles(userId: string | undefined) {
 
   const isAdmin = roles.includes("admin");
   const isTeam = roles.includes("team");
-  return { isAdmin, isTeam, isStaff: isAdmin || isTeam, isExcelUploader, loaded };
+  return {
+    isAdmin,
+    isTeam,
+    isStaff: isAdmin || isTeam,
+    isExcelUploader,
+    isExcelVerifier,
+    loaded,
+  };
 }
 
 export function useIsAdmin(userId: string | undefined) {

@@ -102,7 +102,7 @@ const input =
 function OwnerDashboard() {
   const navigate = useNavigate();
   const [userId, setUserId] = useState<string>();
-  const { isAdmin, isTeam, isExcelUploader } = useRoles(userId);
+  const { isAdmin, isTeam, isExcelUploader, isExcelVerifier } = useRoles(userId);
   const [venues, setVenues] = useState<VenueRow[]>([]);
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [sub, setSub] = useState<AccountSubscription | null>(null);
@@ -324,6 +324,14 @@ function OwnerDashboard() {
                 className="rounded-md bg-gold px-4 py-2 text-sm font-bold text-gold-foreground"
               >
                 Excel Venue Upload
+              </Link>
+            )}
+            {isExcelVerifier && !isAdmin && (
+              <Link
+                to="/verification-team"
+                className="rounded-md bg-gold px-4 py-2 text-sm font-bold text-gold-foreground"
+              >
+                Verification Team
               </Link>
             )}
             <button

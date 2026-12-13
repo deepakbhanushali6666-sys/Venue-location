@@ -78,6 +78,20 @@ The team page provides per-member and daily upload charts plus a paginated
 property history. Revoking a member never removes or transfers their
 previously imported properties.
 
+The Excel upload team SQL also creates a batch for each workbook. After all rows
+import successfully, an admin can open **Admin Panel > Verification Team** and
+approve the entire batch in one action; approval changes every batch property
+from pending to approved in one database transaction. A batch with failed or
+missing rows is marked incomplete and cannot be approved together. Admins can
+assign a completed batch to a verifier's existing account by email. Verifiers
+can see and edit property contacts only for currently assigned batches; each
+edit records the verifier, original uploader, property, time, and previous/new
+contact values. Admins can revoke or replace the assignment at any time.
+
+On databases where `excel_upload_team.sql` was already applied, re-run the
+updated script before deploying batch imports, approve-all, or verification
+access. It adds the batch and audit tables and replaces the import function.
+
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts
 allow 10 photos per property, the INR 3,650 annual plan allows 20, and the
 INR 36,500 annual plan allows 60. One verified subscription covers all existing
