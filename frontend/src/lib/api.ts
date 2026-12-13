@@ -346,6 +346,97 @@ export const getExcelUploadActivity = (page = 0) =>
     page: number;
     pageSize: number;
   }>(`/admin/excel-upload-team/activity?page=${page}`);
+export type ExcelImportBatchStatus = "processing" | "pending_approval" | "incomplete" | "approved";
+export type ExcelVerificationBatch = {
+  id: string;
+  owner_admin_id: string;
+  uploader_id: string | null;
+  uploader_name: string;
+  uploader_email: string;
+  total_rows: number;
+  imported_rows: number;
+  status: ExcelImportBatchStatus;
+  created_at: string;
+  finalized_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  uploader: { id: string | null; full_name: string; email: string };
+  approved_by_profile: { full_name: string | null; email: string | null } | null;
+  assignment: {
+    verifier_id: string;
+    active: boolean;
+    assigned_at: string;
+    profile: {
+      id: string;
+      full_name: string | null;
+      email: string | null;
+      mobile: string | null;
+    } | null;
+  } | null;
+};
+export type ExcelVerificationProperty = {
+  venue_id: string;
+  property_code: string;
+  venue_name: string;
+  city: string;
+  state: string;
+  status: string;
+  contact_name: string | null;
+  contact_mobile: string | null;
+  contact_email: string | null;
+  uploader_id: string | null;
+  uploader_name: string;
+  uploader_email: string;
+};
+export type ExcelVerificationContactEdit = {
+  id: string;
+  venue_id: string | null;
+  property_code: string;
+  venue_name: string;
+  uploader_name: string;
+  uploader_email: string;
+  verifier_name: string;
+  verifier_email: string;
+  old_contact_name: string | null;
+  old_contact_mobile: string | null;
+  old_contact_email: string | null;
+  new_contact_name: string | null;
+  new_contact_mobile: string | null;
+  new_contact_email: string | null;
+  created_at: string;
+};
+export const getExcelVerificationAccess = () =>
+  get<{ enabled: boolean; is_admin: boolean }>("/admin/verification-team/access");
+export const getExcelVerificationBatches = () =>
+  get<{ batches: ExcelVerificationBatch[]; is_admin: boolean }>("/admin/verification-team/batches");
+export const finalizeExcelVerificationBatch = (batchId: string) =>
+  post<{ batch: ExcelVerificationBatch }>(`/admin/verification-team/batches/${batchId}/finalize`);
+export const approveExcelVerificationBatch = (batchId: string) =>
+  post<{ batch: ExcelVerificationBatch }>(`/admin/verification-team/batches/${batchId}/approve`);
+export const assignExcelBatchVerifier = (batchId: string, email: string) =>
+  post<{ assignment: unknown; verifier: { full_name: string | null; email: string } }>(
+    `/admin/verification-team/batches/${batchId}/assignment`,
+    { email },
+  );
+export const revokeExcelBatchVerifier = (batchId: string) =>
+  del<{ assignment: unknown }>(`/admin/verification-team/batches/${batchId}/assignment`);
+export const getExcelVerificationBatchProperties = (batchId: string) =>
+  get<{ properties: ExcelVerificationProperty[]; edits: ExcelVerificationContactEdit[] }>(
+    `/admin/verification-team/batches/${batchId}/properties`,
+  );
+export const updateExcelVerificationContact = (
+  batchId: string,
+  venueId: string,
+  contact: { contact_name: string; contact_mobile: string; contact_email: string },
+) =>
+  patch<{
+    contact: {
+      venue_id: string;
+      contact_name: string | null;
+      contact_mobile: string | null;
+      contact_email: string | null;
+    };
+  }>(`/admin/verification-team/batches/${batchId}/properties/${venueId}/contact`, contact);
 export type AdminProperty = {
   id: string;
   property_code: string;
@@ -400,9 +491,12 @@ export type AdminVenueImportResult = {
   error?: string;
 };
 export const importAdminVenues = (rows: AdminVenueImportRow[]) =>
-  post<{ imported: number; results: AdminVenueImportResult[] }>("/admin/properties/import", {
-    rows,
-  });
+  post<{
+    batch_id: string;
+    batch_status: ExcelImportBatchStatus;
+    imported: number;
+    results: AdminVenueImportResult[];
+  }>("/admin/properties/import", { rows });
 
 // Property detail sheet + every enquiry filed against each property code
 export type PropertyDetail = {

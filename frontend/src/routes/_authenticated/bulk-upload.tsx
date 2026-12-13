@@ -265,6 +265,12 @@ function BulkUploadPage() {
   const [purposes, setPurposes] = useState<PurposeRecord[]>([]);
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<PreviewRow[]>([]);
+  const [lastBatch, setLastBatch] = useState<{
+    id: string;
+    status: string;
+    imported: number;
+    total: number;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -475,6 +481,12 @@ function BulkUploadPage() {
     setBusy(true);
     try {
       const response = await importAdminVenues(importableRows.map((row) => row.payload!));
+      setLastBatch({
+        id: response.batch_id,
+        status: response.batch_status,
+        imported: response.imported,
+        total: response.results.length,
+      });
       setRows((current) => {
         let resultIndex = 0;
         return current.map((row) => {
@@ -486,7 +498,7 @@ function BulkUploadPage() {
       });
       if (response.imported === response.results.length) {
         toast.success(
-          `${response.imported} venue listing${response.imported === 1 ? "" : "s"} imported`,
+          `${response.imported} venue listing${response.imported === 1 ? "" : "s"} imported. The complete batch is ready for admin approval.`,
         );
       } else {
         toast.error(
@@ -598,6 +610,25 @@ function BulkUploadPage() {
           ownership using the existing Transfer Property page. The listing contact details in the
           sheet are property contacts, not login credentials.
         </div>
+
+        {lastBatch && (
+          <div className="rounded-xl border border-border bg-card p-5 shadow-panel">
+            <p className="font-bold text-navy">
+              Upload batch: {lastBatch.imported} of {lastBatch.total} properties imported
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {lastBatch.status === "pending_approval"
+                ? "The admin can review and approve this complete batch together."
+                : "This batch is incomplete and cannot be approved together. Review the row results."}
+            </p>
+            <Link
+              to="/verification-team"
+              className="mt-3 inline-block rounded-md border border-border px-4 py-2 text-sm font-bold text-navy"
+            >
+              Open Verification Team
+            </Link>
+          </div>
+        )}
 
         {rows.length > 0 && (
           <section className="rounded-xl border border-border bg-card p-6 shadow-panel">

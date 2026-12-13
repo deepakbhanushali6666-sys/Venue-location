@@ -36,6 +36,7 @@ import { Route as AuthenticatedLeadPageRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedPropertyCodesRouteImport } from './routes/_authenticated/property-codes'
 import { Route as AuthenticatedSubscriptionsRouteImport } from './routes/_authenticated/subscriptions'
 import { Route as AuthenticatedTransferPropertyRouteImport } from './routes/_authenticated/transfer-property'
+import { Route as AuthenticatedVerificationTeamRouteImport } from './routes/_authenticated/verification-team'
 import { Route as AuthenticatedVisitorsRouteImport } from './routes/_authenticated/visitors'
 import { Route as VenuesIndexRouteImport } from './routes/venues.index'
 import { Route as VenuesSlugRouteImport } from './routes/venues.$slug'
@@ -179,6 +180,12 @@ const AuthenticatedTransferPropertyRoute =
     path: '/transfer-property',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedVerificationTeamRoute =
+  AuthenticatedVerificationTeamRouteImport.update({
+    id: '/verification-team',
+    path: '/verification-team',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedVisitorsRoute = AuthenticatedVisitorsRouteImport.update({
   id: '/visitors',
   path: '/visitors',
@@ -222,6 +229,7 @@ export interface FileRoutesByFullPath {
   '/property-codes': typeof AuthenticatedPropertyCodesRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/transfer-property': typeof AuthenticatedTransferPropertyRoute
+  '/verification-team': typeof AuthenticatedVerificationTeamRoute
   '/visitors': typeof AuthenticatedVisitorsRoute
   '/venues/$slug': typeof VenuesSlugRoute
   '/venues/': typeof VenuesIndexRoute
@@ -253,6 +261,7 @@ export interface FileRoutesByTo {
   '/property-codes': typeof AuthenticatedPropertyCodesRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/transfer-property': typeof AuthenticatedTransferPropertyRoute
+  '/verification-team': typeof AuthenticatedVerificationTeamRoute
   '/visitors': typeof AuthenticatedVisitorsRoute
   '/venues/$slug': typeof VenuesSlugRoute
   '/venues': typeof VenuesIndexRoute
@@ -286,6 +295,7 @@ export interface FileRoutesById {
   '/_authenticated/property-codes': typeof AuthenticatedPropertyCodesRoute
   '/_authenticated/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/_authenticated/transfer-property': typeof AuthenticatedTransferPropertyRoute
+  '/_authenticated/verification-team': typeof AuthenticatedVerificationTeamRoute
   '/_authenticated/visitors': typeof AuthenticatedVisitorsRoute
   '/venues/$slug': typeof VenuesSlugRoute
   '/venues/': typeof VenuesIndexRoute
@@ -319,6 +329,7 @@ export interface FileRouteTypes {
     | '/property-codes'
     | '/subscriptions'
     | '/transfer-property'
+    | '/verification-team'
     | '/visitors'
     | '/venues/$slug'
     | '/venues/'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/property-codes'
     | '/subscriptions'
     | '/transfer-property'
+    | '/verification-team'
     | '/visitors'
     | '/venues/$slug'
     | '/venues'
@@ -382,6 +394,7 @@ export interface FileRouteTypes {
     | '/_authenticated/property-codes'
     | '/_authenticated/subscriptions'
     | '/_authenticated/transfer-property'
+    | '/_authenticated/verification-team'
     | '/_authenticated/visitors'
     | '/venues/$slug'
     | '/venues/'
@@ -600,6 +613,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTransferPropertyRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/verification-team': {
+      id: '/_authenticated/verification-team'
+      path: '/verification-team'
+      fullPath: '/verification-team'
+      preLoaderRoute: typeof AuthenticatedVerificationTeamRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/visitors': {
       id: '/_authenticated/visitors'
       path: '/visitors'
@@ -635,6 +655,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPropertyCodesRoute: typeof AuthenticatedPropertyCodesRoute
   AuthenticatedSubscriptionsRoute: typeof AuthenticatedSubscriptionsRoute
   AuthenticatedTransferPropertyRoute: typeof AuthenticatedTransferPropertyRoute
+  AuthenticatedVerificationTeamRoute: typeof AuthenticatedVerificationTeamRoute
   AuthenticatedVisitorsRoute: typeof AuthenticatedVisitorsRoute
 }
 
@@ -649,6 +670,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPropertyCodesRoute: AuthenticatedPropertyCodesRoute,
   AuthenticatedSubscriptionsRoute: AuthenticatedSubscriptionsRoute,
   AuthenticatedTransferPropertyRoute: AuthenticatedTransferPropertyRoute,
+  AuthenticatedVerificationTeamRoute: AuthenticatedVerificationTeamRoute,
   AuthenticatedVisitorsRoute: AuthenticatedVisitorsRoute,
 }
 
