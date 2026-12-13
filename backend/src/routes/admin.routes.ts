@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { withLeadContacts } from "../lib/leadContacts.js";
-import { requireAdmin, requireAuth, type AuthedRequest } from "../middleware/auth.js";
+import {
+  requireAdmin,
+  requireAuth,
+  requireExcelUploadAccess,
+  type AuthedRequest,
+} from "../middleware/auth.js";
 
 export const adminRouter = Router();
 
@@ -9,6 +14,7 @@ const AUDIT_COLUMNS = "id, action, entity_type, entity_id, entity_label, from_va
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_IMPORT_ROWS = 1000;
 const IMPORT_CONCURRENCY = 10;
+const IMPORT_PAGE_SIZE = 50;
 const LISTING_PURPOSES = ["Venue Bookings", "Film Shooting Locations"];
 const BOOKING_RESTRICTIONS = [
   "No night shoots",
@@ -22,9 +28,9 @@ const BOOKING_RESTRICTIONS = [
 ];
 
 type VenueImportRow = {
-  owner_contact_name: string;
-  owner_contact_mobile: string;
-  owner_contact_email: string;
+  owner_contact_name?: string;
+  owner_contact_mobile?: string;
+  owner_contact_email?: string;
   name: string;
   city: string;
   state: string;
@@ -47,6 +53,10 @@ function isText(value: unknown, minLength: number, maxLength: number): value is 
   return typeof value === "string" && value.trim().length >= minLength && value.trim().length <= maxLength;
 }
 
+function isOptionalText(value: unknown, minLength: number, maxLength: number) {
+  return value === undefined || value === null || value === "" || isText(value, minLength, maxLength);
+}
+
 function isTextArray(value: unknown, maxItems = 50): value is string[] {
   return (
     Array.isArray(value) &&
@@ -59,11 +69,17 @@ function validateVenueImportRow(value: unknown): value is VenueImportRow {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
   return (
-    isText(row.owner_contact_name, 2, 80) &&
-    isText(row.owner_contact_mobile, 8, 15) &&
-    /^[0-9+\s-]+$/.test(row.owner_contact_mobile.trim()) &&
-    isText(row.owner_contact_email, 3, 120) &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.owner_contact_email.trim()) &&
+    isOptionalText(row.owner_contact_name, 2, 80) &&
+    isOptionalText(row.owner_contact_mobile, 8, 15) &&
+    (row.owner_contact_mobile == null ||
+      row.owner_contact_mobile === "" ||
+      (typeof row.owner_contact_mobile === "string" &&
+        /^[0-9+\s-]{8,15}$/.test(row.owner_contact_mobile.trim()))) &&
+    isOptionalText(row.owner_contact_email, 3, 120) &&
+    (row.owner_contact_email == null ||
+      row.owner_contact_email === "" ||
+      (typeof row.owner_contact_email === "string" &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.owner_contact_email.trim()))) &&
     isText(row.name, 2, 120) &&
     isText(row.city, 1, 120) &&
     isText(row.state, 1, 120) &&
@@ -100,6 +116,274 @@ function slugify(value: string) {
 function sameName(left: string, right: string) {
   return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 }
+
+function isEmail(value: string) {
+  return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function parsePage(value: unknown) {
+  const parsed = Number(value ?? 0);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? Math.min(parsed, 100000) : 0;
+}
+
+adminRouter.get("/excel-upload-access", requireAuth, async (req: AuthedRequest, res) => {
+  res.json({
+    enabled: Boolean(req.user?.isAdmin || req.user?.isExcelUploader),
+    owner_admin_id: req.user?.isAdmin
+      ? req.user.id
+      : req.user?.excelUploadOwnerAdminId ?? null,
+  });
+});
+
+adminRouter.get(
+  "/excel-upload-team/members",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const { data: memberships, error } = await req.client!
+        .from("excel_upload_memberships")
+        .select("uploader_id, active, created_at, updated_at")
+        .eq("owner_admin_id", req.user!.id)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+
+      const rows = memberships ?? [];
+      if (!rows.length) {
+        res.json({ members: [] });
+        return;
+      }
+
+      const { data: profiles, error: profilesError } = await req.client!
+        .from("profiles")
+        .select("id, full_name, email, mobile")
+        .in("id", rows.map((row) => row.uploader_id));
+      if (profilesError) throw profilesError;
+      const profileById = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
+
+      res.json({
+        members: rows.map((membership) => ({
+          ...membership,
+          profile: profileById.get(membership.uploader_id) ?? null,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.post(
+  "/excel-upload-team/preview",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const email =
+        typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      if (!isEmail(email)) {
+        res.status(400).json({ error: "Enter a valid account email address" });
+        return;
+      }
+
+      const { data: profile, error: profileError } = await req.client!
+        .from("profiles")
+        .select("id, full_name, email, mobile")
+        .ilike("email", email)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (!profile || profile.email.toLowerCase() !== email) {
+        res.status(404).json({
+          error: "No account found with that email. Ask the team member to sign up first.",
+        });
+        return;
+      }
+
+      const { data: privilegedRoles, error: roleError } = await req.client!
+        .from("user_roles")
+        .select("user_id, role")
+        .eq("user_id", profile.id)
+        .in("role", ["admin", "team"]);
+      if (roleError) throw roleError;
+
+      const { data: membership, error: membershipError } = await req.client!
+        .from("excel_upload_memberships")
+        .select("owner_admin_id, active")
+        .eq("uploader_id", profile.id)
+        .maybeSingle();
+      if (membershipError) throw membershipError;
+
+      const isAlreadyLinked = membership?.owner_admin_id === req.user!.id;
+      const isAdmin = (privilegedRoles ?? []).some((role) => role.role === "admin");
+      const isTeam = (privilegedRoles ?? []).some((role) => role.role === "team");
+      res.json({
+        member: profile,
+        can_grant: !isAdmin && !isTeam && (!membership || isAlreadyLinked),
+        active: isAlreadyLinked && membership.active,
+        linked_elsewhere: Boolean(membership && !isAlreadyLinked),
+        is_admin: isAdmin,
+        is_team: isTeam,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.post(
+  "/excel-upload-team/members",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const userId = typeof req.body?.user_id === "string" ? req.body.user_id : "";
+      if (!UUID_PATTERN.test(userId) || userId === req.user!.id) {
+        res.status(400).json({ error: "Select a valid team member account" });
+        return;
+      }
+
+      const { data: profile, error: profileError } = await req.client!
+        .from("profiles")
+        .select("id, full_name, email, mobile")
+        .eq("id", userId)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (!profile) {
+        res.status(404).json({ error: "Team member account was not found" });
+        return;
+      }
+
+      const { data: privilegedRoles, error: roleError } = await req.client!
+        .from("user_roles")
+        .select("user_id, role")
+        .eq("user_id", userId)
+        .in("role", ["admin", "team"]);
+      if (roleError) throw roleError;
+      if (privilegedRoles?.some((role) => role.role === "admin")) {
+        res.status(400).json({ error: "Admin accounts cannot be added as Excel upload members" });
+        return;
+      }
+      if (privilegedRoles?.some((role) => role.role === "team")) {
+        res.status(400).json({
+          error: "Remove the account's existing Team role before granting upload-only access",
+        });
+        return;
+      }
+
+      const { data: existing, error: existingError } = await req.client!
+        .from("excel_upload_memberships")
+        .select("owner_admin_id, active")
+        .eq("uploader_id", userId)
+        .maybeSingle();
+      if (existingError) throw existingError;
+      if (existing && existing.owner_admin_id !== req.user!.id) {
+        res.status(409).json({
+          error: "This account is already assigned to another admin. Revoke that access first.",
+        });
+        return;
+      }
+
+      const { error } = await req.client!.from("excel_upload_memberships").upsert(
+        {
+          uploader_id: userId,
+          owner_admin_id: req.user!.id,
+          added_by: req.user!.id,
+          active: true,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "uploader_id" },
+      );
+      if (error) throw error;
+
+      res.status(201).json({ member: profile, active: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.patch(
+  "/excel-upload-team/members/:userId",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const active = req.body?.active;
+      if (!UUID_PATTERN.test(req.params.userId) || typeof active !== "boolean") {
+        res.status(400).json({ error: "A valid user ID and active flag are required" });
+        return;
+      }
+
+      const { data, error } = await req.client!
+        .from("excel_upload_memberships")
+        .update({ active, updated_at: new Date().toISOString() })
+        .eq("uploader_id", req.params.userId)
+        .eq("owner_admin_id", req.user!.id)
+        .select("uploader_id, active, created_at, updated_at")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        res.status(404).json({ error: "Excel upload team member was not found" });
+        return;
+      }
+      res.json({ membership: data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminRouter.get(
+  "/excel-upload-team/activity",
+  requireAuth,
+  requireAdmin,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const page = parsePage(req.query["page"]);
+      const from = page * IMPORT_PAGE_SIZE;
+      const to = from + IMPORT_PAGE_SIZE - 1;
+      const [statsResult, importsResult] = await Promise.all([
+        req.client!.rpc("get_excel_upload_activity", { p_days: 30 }),
+        req.client!
+          .from("excel_venue_imports")
+          .select(
+            "id, venue_id, uploader_id, uploader_name, uploader_email, property_code, venue_name, city, state, created_at",
+            { count: "exact" },
+          )
+          .eq("owner_admin_id", req.user!.id)
+          .order("created_at", { ascending: false })
+          .range(from, to),
+      ]);
+      if (statsResult.error) throw statsResult.error;
+      if (importsResult.error) throw importsResult.error;
+
+      const imports = importsResult.data ?? [];
+      res.json({
+        stats: statsResult.data,
+        imports: imports.map((item) => ({
+          ...item,
+          uploader: {
+            id: item.uploader_id,
+            full_name: item.uploader_name,
+            email: item.uploader_email,
+          },
+          venue: {
+            id: item.venue_id,
+            property_code: item.property_code,
+            name: item.venue_name,
+            city: item.city,
+            state: item.state,
+          },
+        })),
+        total: importsResult.count ?? 0,
+        page,
+        pageSize: IMPORT_PAGE_SIZE,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // Admin: combined dashboard data (venues, leads, subscriptions, payments, audit log) in one call.
 adminRouter.get("/overview", requireAuth, requireAdmin, async (req: AuthedRequest, res, next) => {
@@ -175,9 +459,9 @@ adminRouter.get("/properties", requireAuth, requireAdmin, async (req: AuthedRequ
         const contact = ownerContacts.get(property.id);
         return {
           ...property,
-          owner_name: contact?.contact_name || owner?.full_name || null,
-          owner_mobile: contact?.contact_mobile || owner?.mobile || null,
-          owner_email: contact?.contact_email || owner?.email || null,
+          owner_name: contact ? contact.contact_name : owner?.full_name || null,
+          owner_mobile: contact ? contact.contact_mobile : owner?.mobile || null,
+          owner_email: contact ? contact.contact_email : owner?.email || null,
         };
       }),
     });
@@ -208,16 +492,13 @@ adminRouter.patch(
         return;
       }
       if (
-        !contactName ||
         contactName.length > 200 ||
-        !contactMobile ||
         contactMobile.length > 40 ||
-        !contactEmail ||
         contactEmail.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)
+        (contactEmail !== "" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))
       ) {
         res.status(400).json({
-          error: "A valid owner name, phone number, and email address are required",
+          error: "Contact name, phone, and email must be valid when provided",
         });
         return;
       }
@@ -252,12 +533,19 @@ adminRouter.patch(
 adminRouter.post(
   "/properties/import",
   requireAuth,
-  requireAdmin,
+  requireExcelUploadAccess,
   async (req: AuthedRequest, res, next) => {
     try {
       const rows = (req.body as { rows?: unknown } | undefined)?.rows;
       if (!Array.isArray(rows) || rows.length === 0 || rows.length > MAX_IMPORT_ROWS) {
         res.status(400).json({ error: `Upload between 1 and ${MAX_IMPORT_ROWS} venue rows` });
+        return;
+      }
+      const ownerAdminId = req.user!.isAdmin
+        ? req.user!.id
+        : req.user!.excelUploadOwnerAdminId;
+      if (!ownerAdminId) {
+        res.status(403).json({ error: "Excel upload access is not assigned to an admin account" });
         return;
       }
 
@@ -396,13 +684,24 @@ adminRouter.post(
               photos: [],
             };
             try {
-              const { data, error } = await req.client!.rpc("create_venue_with_owner_contact", {
+              const { data, error } = await req.client!.rpc("create_excel_import_venue", {
+                p_owner_admin_id: ownerAdminId,
                 p_venue: payload,
-                p_contact_name: row.owner_contact_name.trim(),
-                p_contact_mobile: row.owner_contact_mobile.trim(),
-                p_contact_email: row.owner_contact_email.trim().toLowerCase(),
+                p_contact_name: row.owner_contact_name?.trim() || null,
+                p_contact_mobile: row.owner_contact_mobile?.trim() || null,
+                p_contact_email: row.owner_contact_email?.trim().toLowerCase() || null,
               });
-              if (error) throw error;
+              if (error) {
+                if (
+                  (error.code === "PGRST202" || error.code === "42883") &&
+                  error.message.includes("create_excel_import_venue")
+                ) {
+                  throw new Error(
+                    "Excel upload team access is not installed yet. Run supabase/excel_upload_team.sql in the Supabase SQL Editor.",
+                  );
+                }
+                throw error;
+              }
               const venue = Array.isArray(data) ? data[0] : data;
               if (!venue?.id) throw new Error("Venue creation returned no listing");
               results[index] = {

@@ -9,11 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  getAdminProperties,
-  updateAdminPropertyContact,
-  type AdminProperty,
-} from "@/lib/api";
+import { getAdminProperties, updateAdminPropertyContact, type AdminProperty } from "@/lib/api";
 import { PropertyPagination, PROPERTIES_PER_PAGE } from "@/components/site/PropertyPagination";
 
 export const Route = createFileRoute("/_authenticated/property-codes")({
@@ -79,11 +75,19 @@ function PropertyCodesPage() {
       return matchesPurpose && matchesSearch;
     });
   }, [properties, query, purposeFilter]);
-  const currentPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / PROPERTIES_PER_PAGE) - 1));
-  const visibleProperties = filtered.slice(currentPage * PROPERTIES_PER_PAGE, (currentPage + 1) * PROPERTIES_PER_PAGE);
+  const currentPage = Math.min(
+    page,
+    Math.max(0, Math.ceil(filtered.length / PROPERTIES_PER_PAGE) - 1),
+  );
+  const visibleProperties = filtered.slice(
+    currentPage * PROPERTIES_PER_PAGE,
+    (currentPage + 1) * PROPERTIES_PER_PAGE,
+  );
   const changePage = (next: number) => {
     setPage(next);
-    document.getElementById("property-codes-table")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document
+      .getElementById("property-codes-table")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const openContactEditor = (property: AdminProperty) => {
@@ -138,19 +142,28 @@ function PropertyCodesPage() {
           </Link>
         </div>
 
-        <section id="property-codes-table" className="mt-6 scroll-mt-24 rounded-xl border border-border bg-card p-6 shadow-panel">
+        <section
+          id="property-codes-table"
+          className="mt-6 scroll-mt-24 rounded-xl border border-border bg-card p-6 shadow-panel"
+        >
           <div className="flex flex-wrap items-center gap-3">
             <input
               type="search"
               value={query}
-              onChange={(event) => { setQuery(event.target.value); setPage(0); }}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(0);
+              }}
               placeholder="Search by code, property, city or owner contact"
               aria-label="Search properties"
               className="w-full max-w-md rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold"
             />
             <select
               value={purposeFilter}
-              onChange={(event) => { setPurposeFilter(event.target.value); setPage(0); }}
+              onChange={(event) => {
+                setPurposeFilter(event.target.value);
+                setPage(0);
+              }}
               aria-label="Filter properties by listing purpose"
               className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold sm:w-auto"
             >
@@ -159,7 +172,13 @@ function PropertyCodesPage() {
               <option value="film">Film Shooting Locations</option>
             </select>
           </div>
-          {!error && !loading && <PropertyPagination page={currentPage} total={filtered.length} onPageChange={changePage} />}
+          {!error && !loading && (
+            <PropertyPagination
+              page={currentPage}
+              total={filtered.length}
+              onPageChange={changePage}
+            />
+          )}
 
           {error ? (
             <p className="mt-4 text-sm text-destructive">{error}</p>
@@ -180,27 +199,28 @@ function PropertyCodesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {!loading && visibleProperties.map((p) => (
-                    <tr key={p.id} className="border-t border-border">
-                      <td className="py-3 font-bold text-navy">{p.property_code}</td>
-                      <td>{p.name}</td>
-                      <td>{p.owner_name || "Not provided"}</td>
-                      <td className="whitespace-nowrap">{p.owner_mobile || "Not provided"}</td>
-                      <td className="break-all">{p.owner_email || "Not provided"}</td>
-                      <td>{[p.city, p.state].filter(Boolean).join(", ")}</td>
-                      <td>{listingPurpose(p)}</td>
-                      <td className="capitalize">{p.status}</td>
-                      <td className="text-right">
-                        <button
-                          type="button"
-                          onClick={() => openContactEditor(p)}
-                          className="whitespace-nowrap font-bold text-navy hover:text-gold"
-                        >
-                          Edit Contact
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {!loading &&
+                    visibleProperties.map((p) => (
+                      <tr key={p.id} className="border-t border-border">
+                        <td className="py-3 font-bold text-navy">{p.property_code}</td>
+                        <td>{p.name}</td>
+                        <td>{p.owner_name || "Not provided"}</td>
+                        <td className="whitespace-nowrap">{p.owner_mobile || "Not provided"}</td>
+                        <td className="break-all">{p.owner_email || "Not provided"}</td>
+                        <td>{[p.city, p.state].filter(Boolean).join(", ")}</td>
+                        <td>{listingPurpose(p)}</td>
+                        <td className="capitalize">{p.status}</td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => openContactEditor(p)}
+                            className="whitespace-nowrap font-bold text-navy hover:text-gold"
+                          >
+                            Edit Contact
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
                   {!loading && filtered.length === 0 && (
                     <tr>
                       <td colSpan={9} className="py-4 text-muted-foreground">
@@ -221,7 +241,13 @@ function PropertyCodesPage() {
               </table>
             </div>
           )}
-          {!error && !loading && <PropertyPagination page={currentPage} total={filtered.length} onPageChange={changePage} />}
+          {!error && !loading && (
+            <PropertyPagination
+              page={currentPage}
+              total={filtered.length}
+              onPageChange={changePage}
+            />
+          )}
         </section>
       </div>
 
@@ -238,6 +264,8 @@ function PropertyCodesPage() {
               <DialogDescription>
                 {editingProperty.property_code} · {editingProperty.name}. These details belong to
                 this property only and will not change anyone’s account, login, or credentials.
+                Leave a field blank if the detail is not available yet; you can add or update it
+                later.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={(event) => void saveContact(event)} className="grid gap-4">
@@ -251,7 +279,6 @@ function PropertyCodesPage() {
                   onChange={(event) => setContactName(event.target.value)}
                   maxLength={200}
                   autoComplete="name"
-                  required
                   disabled={savingContact}
                   className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
                 />
@@ -267,7 +294,6 @@ function PropertyCodesPage() {
                   onChange={(event) => setContactMobile(event.target.value)}
                   maxLength={40}
                   autoComplete="tel"
-                  required
                   disabled={savingContact}
                   className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
                 />
@@ -283,7 +309,6 @@ function PropertyCodesPage() {
                   onChange={(event) => setContactEmail(event.target.value)}
                   maxLength={254}
                   autoComplete="email"
-                  required
                   disabled={savingContact}
                   className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-gold disabled:opacity-50"
                 />
@@ -299,12 +324,7 @@ function PropertyCodesPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={
-                    savingContact ||
-                    !contactName.trim() ||
-                    !contactMobile.trim() ||
-                    !contactEmail.trim()
-                  }
+                  disabled={savingContact}
                   className="rounded-md bg-gold px-4 py-2 text-sm font-extrabold text-gold-foreground disabled:opacity-50"
                 >
                   {savingContact ? "Saving…" : "Save contact"}

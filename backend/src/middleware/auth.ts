@@ -4,7 +4,15 @@ import { createSupabaseUserClient } from "../lib/supabaseUserClient.js";
 
 export interface AuthedRequest extends Request {
   // isStaff = admin or team member (team members get read-only admin access).
-  user?: { id: string; email: string | null; isAdmin: boolean; isTeam: boolean; isStaff: boolean };
+  user?: {
+    id: string;
+    email: string | null;
+    isAdmin: boolean;
+    isTeam: boolean;
+    isStaff: boolean;
+    isExcelUploader: boolean;
+    excelUploadOwnerAdminId: string | null;
+  };
   token?: string;
   // Client scoped to the caller's own JWT - Postgres RLS enforces authorization on every query.
   client?: SupabaseClient;
@@ -28,6 +36,12 @@ async function resolveUser(token: string) {
   const roleNames = (roles ?? []).map((row) => String((row as { role: string }).role));
   const isAdmin = roleNames.includes("admin");
   const isTeam = roleNames.includes("team");
+  const { data: uploadMembership } = await client
+    .from("excel_upload_memberships")
+    .select("owner_admin_id, active")
+    .eq("uploader_id", data.user.id)
+    .eq("active", true)
+    .maybeSingle();
 
   return {
     client,
@@ -37,6 +51,11 @@ async function resolveUser(token: string) {
       isAdmin,
       isTeam,
       isStaff: isAdmin || isTeam,
+      isExcelUploader: Boolean(uploadMembership),
+      excelUploadOwnerAdminId:
+        uploadMembership && typeof uploadMembership.owner_admin_id === "string"
+          ? uploadMembership.owner_admin_id
+          : null,
     },
   };
 }
@@ -89,6 +108,14 @@ export function requireAdmin(req: AuthedRequest, res: Response, next: NextFuncti
 export function requireStaff(req: AuthedRequest, res: Response, next: NextFunction) {
   if (!req.user?.isStaff) {
     res.status(403).json({ error: "Admin or team access required" });
+    return;
+  }
+  next();
+}
+
+export function requireExcelUploadAccess(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.user?.isAdmin && !req.user?.isExcelUploader) {
+    res.status(403).json({ error: "Excel venue upload access required" });
     return;
   }
   next();

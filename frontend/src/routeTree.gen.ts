@@ -30,6 +30,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedBulkUploadRouteImport } from './routes/_authenticated/bulk-upload'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDeletionRequestsRouteImport } from './routes/_authenticated/deletion-requests'
+import { Route as AuthenticatedExcelUploadTeamRouteImport } from './routes/_authenticated/excel-upload-team'
 import { Route as AuthenticatedLeadAccessRouteImport } from './routes/_authenticated/lead-access'
 import { Route as AuthenticatedLeadPageRouteImport } from './routes/_authenticated/lead-page'
 import { Route as AuthenticatedPropertyCodesRouteImport } from './routes/_authenticated/property-codes'
@@ -144,6 +145,12 @@ const AuthenticatedDeletionRequestsRoute =
     path: '/deletion-requests',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedExcelUploadTeamRoute =
+  AuthenticatedExcelUploadTeamRouteImport.update({
+    id: '/excel-upload-team',
+    path: '/excel-upload-team',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedLeadAccessRoute = AuthenticatedLeadAccessRouteImport.update({
   id: '/lead-access',
   path: '/lead-access',
@@ -209,6 +216,7 @@ export interface FileRoutesByFullPath {
   '/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
+  '/excel-upload-team': typeof AuthenticatedExcelUploadTeamRoute
   '/lead-access': typeof AuthenticatedLeadAccessRoute
   '/lead-page': typeof AuthenticatedLeadPageRoute
   '/property-codes': typeof AuthenticatedPropertyCodesRoute
@@ -239,6 +247,7 @@ export interface FileRoutesByTo {
   '/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
+  '/excel-upload-team': typeof AuthenticatedExcelUploadTeamRoute
   '/lead-access': typeof AuthenticatedLeadAccessRoute
   '/lead-page': typeof AuthenticatedLeadPageRoute
   '/property-codes': typeof AuthenticatedPropertyCodesRoute
@@ -271,6 +280,7 @@ export interface FileRoutesById {
   '/_authenticated/bulk-upload': typeof AuthenticatedBulkUploadRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/deletion-requests': typeof AuthenticatedDeletionRequestsRoute
+  '/_authenticated/excel-upload-team': typeof AuthenticatedExcelUploadTeamRoute
   '/_authenticated/lead-access': typeof AuthenticatedLeadAccessRoute
   '/_authenticated/lead-page': typeof AuthenticatedLeadPageRoute
   '/_authenticated/property-codes': typeof AuthenticatedPropertyCodesRoute
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/bulk-upload'
     | '/dashboard'
     | '/deletion-requests'
+    | '/excel-upload-team'
     | '/lead-access'
     | '/lead-page'
     | '/property-codes'
@@ -333,6 +344,7 @@ export interface FileRouteTypes {
     | '/bulk-upload'
     | '/dashboard'
     | '/deletion-requests'
+    | '/excel-upload-team'
     | '/lead-access'
     | '/lead-page'
     | '/property-codes'
@@ -364,6 +376,7 @@ export interface FileRouteTypes {
     | '/_authenticated/bulk-upload'
     | '/_authenticated/dashboard'
     | '/_authenticated/deletion-requests'
+    | '/_authenticated/excel-upload-team'
     | '/_authenticated/lead-access'
     | '/_authenticated/lead-page'
     | '/_authenticated/property-codes'
@@ -545,6 +558,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDeletionRequestsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/excel-upload-team': {
+      id: '/_authenticated/excel-upload-team'
+      path: '/excel-upload-team'
+      fullPath: '/excel-upload-team'
+      preLoaderRoute: typeof AuthenticatedExcelUploadTeamRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/lead-access': {
       id: '/_authenticated/lead-access'
       path: '/lead-access'
@@ -609,6 +629,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBulkUploadRoute: typeof AuthenticatedBulkUploadRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDeletionRequestsRoute: typeof AuthenticatedDeletionRequestsRoute
+  AuthenticatedExcelUploadTeamRoute: typeof AuthenticatedExcelUploadTeamRoute
   AuthenticatedLeadAccessRoute: typeof AuthenticatedLeadAccessRoute
   AuthenticatedLeadPageRoute: typeof AuthenticatedLeadPageRoute
   AuthenticatedPropertyCodesRoute: typeof AuthenticatedPropertyCodesRoute
@@ -622,6 +643,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBulkUploadRoute: AuthenticatedBulkUploadRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDeletionRequestsRoute: AuthenticatedDeletionRequestsRoute,
+  AuthenticatedExcelUploadTeamRoute: AuthenticatedExcelUploadTeamRoute,
   AuthenticatedLeadAccessRoute: AuthenticatedLeadAccessRoute,
   AuthenticatedLeadPageRoute: AuthenticatedLeadPageRoute,
   AuthenticatedPropertyCodesRoute: AuthenticatedPropertyCodesRoute,

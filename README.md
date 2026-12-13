@@ -38,13 +38,16 @@ data.
 The updated `verified_listing_payment.sql` also creates a private
 `venue_owner_contacts` table. Run it again on existing databases before
 deploying the matching app code. Each venue form saves its owner name, phone,
-and email against that property (not on the public venue record); the Property
-Codes page shows those values for each code, falling back to the account
-profile only for older listings that predate this change.
+and email against that property (not on the public venue record); these contact
+fields may be blank and can be completed later. The Property Codes page shows
+the saved values for each code, falling back to the account profile only for
+older listings that predate this change.
 Admins can update a property's contact details from **Property Codes** without
 changing the associated owner's account or login information. Run the latest
 `verified_listing_payment.sql` on existing databases before deploying this
-admin contact editor. The Transfer Property page prefills those contact details
+admin contact editor; it makes the per-property contact fields nullable without
+deleting existing values. A blank editor field clears only that property's
+contact value. The Transfer Property page prefills those contact details
 for account lookup; transfers still require an existing account whose registered
 email or phone matches. Re-run `venue_owner_transfers.sql` on existing databases
 so the transferred property's contact record remains accessible to its new owner.
@@ -56,10 +59,24 @@ Admins can bulk-create pending venue listings from **Admin Panel > Excel Venue
 Upload**. Download the workbook template, add one venue per row on the
 **Venue Listings** sheet, upload it for row-by-row validation, then confirm the
 import (up to 1,000 venue rows per workbook). The template includes current location, category, amenity, and booking
-purpose references. Photos are intentionally excluded and must be uploaded
+purpose references. Owner contact columns are optional and can be filled later
+from **Property Codes**. Photos are intentionally excluded and must be uploaded
 manually afterward. Imported listings initially belong to the importing admin;
-use **Transfer Property** once the actual owner has an account. No additional
-database migration is required.
+use **Transfer Property** once the actual owner has an account.
+
+To grant upload-only access to staff, first run
+[`supabase/excel_upload_team.sql`](supabase/excel_upload_team.sql) after
+`migration.sql`, `verified_listing_payment.sql`, and `location_states.sql`.
+From **Admin Panel >
+Excel Upload Team & Activity**, an admin can look up an existing account by
+email, preview the account details, then grant or revoke Excel upload access.
+The staff member must sign up before access can be granted. They can use the
+Excel Venue Upload page only; the backend independently checks their active
+membership for every import. Imported venues remain owned by the granting
+admin, while a protected import record stores the uploader and timestamp.
+The team page provides per-member and daily upload charts plus a paginated
+property history. Revoking a member never removes or transfers their
+previously imported properties.
 
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts
 allow 10 photos per property, the INR 3,650 annual plan allows 20, and the

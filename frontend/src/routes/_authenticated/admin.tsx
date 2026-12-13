@@ -165,11 +165,19 @@ function AdminPanel() {
   const [deletionRequestCount, setDeletionRequestCount] = useState(0);
   const [venues, setVenues] = useState<VenueRow[]>([]);
   const [venuePage, setVenuePage] = useState(0);
-  const currentVenuePage = Math.min(venuePage, Math.max(0, Math.ceil(venues.length / PROPERTIES_PER_PAGE) - 1));
-  const visibleVenues = venues.slice(currentVenuePage * PROPERTIES_PER_PAGE, (currentVenuePage + 1) * PROPERTIES_PER_PAGE);
+  const currentVenuePage = Math.min(
+    venuePage,
+    Math.max(0, Math.ceil(venues.length / PROPERTIES_PER_PAGE) - 1),
+  );
+  const visibleVenues = venues.slice(
+    currentVenuePage * PROPERTIES_PER_PAGE,
+    (currentVenuePage + 1) * PROPERTIES_PER_PAGE,
+  );
   const changeVenuePage = (next: number) => {
     setVenuePage(next);
-    document.getElementById("admin-venues-table")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document
+      .getElementById("admin-venues-table")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [leads, setLeads] = useState<LeadRow[]>([]);
   const [subs, setSubs] = useState<SubRow[]>([]);
@@ -422,8 +430,14 @@ function AdminPanel() {
     if (!currentVenue || currentVenue.featured_order === featured_order) return;
     try {
       await setVenueFeaturedOrder(id, featured_order);
-      setVenues((prev) => prev.map((venue) => venue.id === id ? { ...venue, featured_order } : venue));
-      toast.success(featured_order === 0 ? "Featured order reset to newest first" : `Featured position set to ${featured_order}`);
+      setVenues((prev) =>
+        prev.map((venue) => (venue.id === id ? { ...venue, featured_order } : venue)),
+      );
+      toast.success(
+        featured_order === 0
+          ? "Featured order reset to newest first"
+          : `Featured position set to ${featured_order}`,
+      );
       void refreshAudit();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update featured order");
@@ -439,7 +453,10 @@ function AdminPanel() {
       area: data["area"]?.trim() ?? "",
       pincode: data["pincode"]?.trim() ?? "",
       category: data["category"]?.trim() ?? "",
-      subcategory: formData.getAll("subcategory").map((v) => String(v)).filter(Boolean),
+      subcategory: formData
+        .getAll("subcategory")
+        .map((v) => String(v))
+        .filter(Boolean),
     };
     if (!updates.city || !updates.state || !updates.category) {
       toast.error("City, state and category are required");
@@ -452,7 +469,9 @@ function AdminPanel() {
     setSavingVenue(venue.id);
     try {
       await updateVenue(venue.id, updates);
-      setVenues((prev) => prev.map((item) => (item.id === venue.id ? { ...item, ...updates } : item)));
+      setVenues((prev) =>
+        prev.map((item) => (item.id === venue.id ? { ...item, ...updates } : item)),
+      );
       setEditingVenue(null);
       toast.success("Venue details updated");
     } catch (err) {
@@ -475,7 +494,12 @@ function AdminPanel() {
   };
 
   const removeLead = async (lead: LeadRow) => {
-    if (!window.confirm(`Delete enquiry ${lead.lead_code} for ${lead.customer_name}? This cannot be undone.`)) return;
+    if (
+      !window.confirm(
+        `Delete enquiry ${lead.lead_code} for ${lead.customer_name}? This cannot be undone.`,
+      )
+    )
+      return;
     setDeletingLead(lead.id);
     try {
       await deleteLead(lead.id);
@@ -642,6 +666,12 @@ function AdminPanel() {
               className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
             >
               Excel Venue Upload
+            </Link>
+            <Link
+              to="/excel-upload-team"
+              className="rounded-md bg-navy px-4 py-2 text-sm font-bold text-navy-foreground"
+            >
+              Excel Upload Team & Activity
             </Link>
             <Link
               to="/visitors"
@@ -1082,9 +1112,16 @@ function AdminPanel() {
           </div>
         </section>
 
-        <section id="admin-venues-table" className="mt-8 scroll-mt-24 rounded-xl border border-border bg-card p-6 shadow-panel">
+        <section
+          id="admin-venues-table"
+          className="mt-8 scroll-mt-24 rounded-xl border border-border bg-card p-6 shadow-panel"
+        >
           <h2 className="font-display text-xl font-extrabold text-navy">Venues</h2>
-          <PropertyPagination page={currentVenuePage} total={venues.length} onPageChange={changeVenuePage} />
+          <PropertyPagination
+            page={currentVenuePage}
+            total={venues.length}
+            onPageChange={changeVenuePage}
+          />
           <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-260 table-fixed text-left text-sm">
               <colgroup>
@@ -1109,18 +1146,27 @@ function AdminPanel() {
                   <th className="px-2 py-3">Restrictions</th>
                   <th className="px-2 py-3">Status</th>
                   <th className="px-2 py-3 text-center">Featured</th>
-                  <th className="px-2 py-3 text-center" title="Lower numbers appear first; zero uses newest-first order">Featured order</th>
+                  <th
+                    className="px-2 py-3 text-center"
+                    title="Lower numbers appear first; zero uses newest-first order"
+                  >
+                    Featured order
+                  </th>
                   <th className="px-2 py-3">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleVenues.map((v) => (
                   <tr key={v.id} className="border-t border-border align-top hover:bg-secondary/30">
-                    <td className="wrap-break-word px-2 py-4 font-bold text-navy">{v.property_code}</td>
+                    <td className="wrap-break-word px-2 py-4 font-bold text-navy">
+                      {v.property_code}
+                    </td>
                     <td className="wrap-break-word px-2 py-4 font-bold text-navy">{v.name}</td>
                     <td className="wrap-break-word px-2 py-4 text-sm">
                       {[v.area, v.city, v.state].filter(Boolean).join(", ")}
-                      {v.pincode && <div className="text-xs text-muted-foreground">PIN {v.pincode}</div>}
+                      {v.pincode && (
+                        <div className="text-xs text-muted-foreground">PIN {v.pincode}</div>
+                      )}
                     </td>
                     <td className="px-2 py-4 text-sm">
                       <details>
@@ -1144,7 +1190,9 @@ function AdminPanel() {
                           {(v.film_category || v.film_subcategory?.length) && (
                             <li>
                               <span className="font-medium text-foreground">Film location:</span>{" "}
-                              {[v.film_category, ...(v.film_subcategory ?? [])].filter(Boolean).join(" / ")}
+                              {[v.film_category, ...(v.film_subcategory ?? [])]
+                                .filter(Boolean)
+                                .join(" / ")}
                             </li>
                           )}
                         </ul>
@@ -1183,13 +1231,15 @@ function AdminPanel() {
                       )}
                     </td>
                     <td className="px-2 py-4">
-                      <span className={`inline-flex rounded-full px-2 py-1 text-xs font-bold capitalize ${
-                        v.status === "approved"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : v.status === "rejected"
-                            ? "bg-red-50 text-red-700"
-                            : "bg-amber-50 text-amber-800"
-                      }`}>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-1 text-xs font-bold capitalize ${
+                          v.status === "approved"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : v.status === "rejected"
+                              ? "bg-red-50 text-red-700"
+                              : "bg-amber-50 text-amber-800"
+                        }`}
+                      >
                         {v.status}
                       </span>
                     </td>
@@ -1210,7 +1260,9 @@ function AdminPanel() {
                         disabled={!v.featured}
                         aria-label={`Featured order for ${v.name}`}
                         title="Lower numbers appear first; zero uses newest-first order"
-                        onBlur={(event) => void setFeaturedOrder(v.id, Number(event.currentTarget.value))}
+                        onBlur={(event) =>
+                          void setFeaturedOrder(v.id, Number(event.currentTarget.value))
+                        }
                         className="w-16 rounded-md border border-border bg-background px-2 py-1 text-sm disabled:opacity-50"
                       />
                     </td>
@@ -1251,40 +1303,82 @@ function AdminPanel() {
                     </td>
                   </tr>
                 ))}
-                {visibleVenues.map((v) => editingVenue === v.id && (
-                  <tr key={`${v.id}-editor`} className="border-t border-border bg-secondary/40">
-                    <td colSpan={10} className="py-3">
-                      <form
-                        className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void saveVenueDetails(v, event.currentTarget);
-                        }}
-                      >
-                        <StateCityFields initialState={v.state} initialCity={v.city} className="rounded-md border border-border bg-background px-2 py-2 text-sm" />
-                        <input name="area" defaultValue={v.area} placeholder="Area / Locality" className="rounded-md border border-border bg-background px-2 py-2 text-sm" />
-                        <input name="pincode" defaultValue={v.pincode} placeholder="PIN Code (optional)" inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" className="rounded-md border border-border bg-background px-2 py-2 text-sm" />
-                        <select name="category" defaultValue={v.category} className="rounded-md border border-border bg-background px-2 py-2 text-sm">
-                          {(v.suitable_for?.includes("Film Shooting Locations") && !v.suitable_for?.includes("Venue Bookings") ? filmCategories : categories).map((category) => (
-                            <option key={category.id} value={category.slug}>{category.name}</option>
-                          ))}
-                        </select>
-                        <select name="subcategory" multiple defaultValue={v.subcategory} className="rounded-md border border-border bg-background px-2 py-2 text-sm">
-                          {((v.suitable_for?.includes("Film Shooting Locations") && !v.suitable_for?.includes("Venue Bookings") ? filmCategories : categories).find((category) => category.slug === v.category)?.subcategories ?? []).map((subcategory) => (
-                            <option key={subcategory.id}>{subcategory.name}</option>
-                          ))}
-                        </select>
-                        <button
-                          type="submit"
-                          disabled={savingVenue === v.id}
-                          className="rounded-md bg-gold px-3 py-2 text-sm font-bold text-gold-foreground disabled:opacity-60"
-                        >
-                          {savingVenue === v.id ? "Saving..." : "Save details"}
-                        </button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
+                {visibleVenues.map(
+                  (v) =>
+                    editingVenue === v.id && (
+                      <tr key={`${v.id}-editor`} className="border-t border-border bg-secondary/40">
+                        <td colSpan={10} className="py-3">
+                          <form
+                            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5"
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void saveVenueDetails(v, event.currentTarget);
+                            }}
+                          >
+                            <StateCityFields
+                              initialState={v.state}
+                              initialCity={v.city}
+                              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
+                            />
+                            <input
+                              name="area"
+                              defaultValue={v.area}
+                              placeholder="Area / Locality"
+                              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
+                            />
+                            <input
+                              name="pincode"
+                              defaultValue={v.pincode}
+                              placeholder="PIN Code (optional)"
+                              inputMode="numeric"
+                              maxLength={6}
+                              pattern="[1-9][0-9]{5}"
+                              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
+                            />
+                            <select
+                              name="category"
+                              defaultValue={v.category}
+                              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
+                            >
+                              {(v.suitable_for?.includes("Film Shooting Locations") &&
+                              !v.suitable_for?.includes("Venue Bookings")
+                                ? filmCategories
+                                : categories
+                              ).map((category) => (
+                                <option key={category.id} value={category.slug}>
+                                  {category.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              name="subcategory"
+                              multiple
+                              defaultValue={v.subcategory}
+                              className="rounded-md border border-border bg-background px-2 py-2 text-sm"
+                            >
+                              {(
+                                (v.suitable_for?.includes("Film Shooting Locations") &&
+                                !v.suitable_for?.includes("Venue Bookings")
+                                  ? filmCategories
+                                  : categories
+                                ).find((category) => category.slug === v.category)?.subcategories ??
+                                []
+                              ).map((subcategory) => (
+                                <option key={subcategory.id}>{subcategory.name}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="submit"
+                              disabled={savingVenue === v.id}
+                              className="rounded-md bg-gold px-3 py-2 text-sm font-bold text-gold-foreground disabled:opacity-60"
+                            >
+                              {savingVenue === v.id ? "Saving..." : "Save details"}
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    ),
+                )}
                 {venues.length === 0 && (
                   <tr>
                     <td colSpan={9} className="py-4 text-muted-foreground">
@@ -1295,22 +1389,33 @@ function AdminPanel() {
               </tbody>
             </table>
           </div>
-          <PropertyPagination page={currentVenuePage} total={venues.length} onPageChange={changeVenuePage} />
+          <PropertyPagination
+            page={currentVenuePage}
+            total={venues.length}
+            onPageChange={changeVenuePage}
+          />
         </section>
 
-        <nav className="sticky top-16 z-20 mt-6 flex flex-wrap gap-2 rounded-xl border border-border bg-background/95 p-3 shadow-card backdrop-blur" aria-label="Admin sections">
-          {([
-            ["admin-categories", "Categories"],
-            ["admin-film-categories", "Film Categories"],
-            ["admin-gallery", "Gallery"],
-            ["admin-people", "Team & Advisors"],
-            ["admin-amenities", "Amenities"],
-            ["admin-locations", "Cities & States"],
-          ] as const).map(([id, label]) => (
+        <nav
+          className="sticky top-16 z-20 mt-6 flex flex-wrap gap-2 rounded-xl border border-border bg-background/95 p-3 shadow-card backdrop-blur"
+          aria-label="Admin sections"
+        >
+          {(
+            [
+              ["admin-categories", "Categories"],
+              ["admin-film-categories", "Film Categories"],
+              ["admin-gallery", "Gallery"],
+              ["admin-people", "Team & Advisors"],
+              ["admin-amenities", "Amenities"],
+              ["admin-locations", "Cities & States"],
+            ] as const
+          ).map(([id, label]) => (
             <button
               key={id}
               type="button"
-              onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              onClick={() =>
+                document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
               className="rounded-md border border-border px-3 py-2 text-xs font-bold text-navy transition-colors hover:border-gold hover:bg-secondary"
             >
               {label}
@@ -1509,7 +1614,11 @@ function VenueTransferDialog({
     setBusy(true);
     setPreview(null);
     try {
-      const result = await previewVenueTransfer(venue.id, venue.property_code, accountIdentifier.trim());
+      const result = await previewVenueTransfer(
+        venue.id,
+        venue.property_code,
+        accountIdentifier.trim(),
+      );
       setPreview(result.preview);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not preview venue transfer");
@@ -1523,7 +1632,9 @@ function VenueTransferDialog({
     setBusy(true);
     try {
       await transferVenueOwner(venue.id, venue.property_code, preview.new_owner.id);
-      toast.success(`${venue.property_code} transferred to ${preview.new_owner.full_name || preview.new_owner.email}`);
+      toast.success(
+        `${venue.property_code} transferred to ${preview.new_owner.full_name || preview.new_owner.email}`,
+      );
       onTransferred();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not transfer venue");
@@ -1533,18 +1644,26 @@ function VenueTransferDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Transfer venue ownership</DialogTitle>
           <DialogDescription>
-            The recipient must already have an owner account. Transferring removes this venue from the current owner’s dashboard and revokes their contact access.
+            The recipient must already have an owner account. Transferring removes this venue from
+            the current owner’s dashboard and revokes their contact access.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={(event) => void loadPreview(event)} className="grid gap-3">
           <div>
-            <label htmlFor="transfer-property-code" className="text-xs font-bold text-navy">Property code</label>
+            <label htmlFor="transfer-property-code" className="text-xs font-bold text-navy">
+              Property code
+            </label>
             <input
               id="transfer-property-code"
               value={venue.property_code}
@@ -1553,7 +1672,9 @@ function VenueTransferDialog({
             />
           </div>
           <div>
-            <label htmlFor="transfer-owner-identifier" className="text-xs font-bold text-navy">New owner’s registered email or mobile</label>
+            <label htmlFor="transfer-owner-identifier" className="text-xs font-bold text-navy">
+              New owner’s registered email or mobile
+            </label>
             <input
               id="transfer-owner-identifier"
               value={accountIdentifier}
@@ -1580,14 +1701,21 @@ function VenueTransferDialog({
           <div className="space-y-4 rounded-md border border-border bg-secondary/40 p-4 text-sm">
             <div>
               <h3 className="font-bold text-navy">Venue</h3>
-              <p>{preview.venue.property_code} · {preview.venue.name}</p>
-              <p className="text-muted-foreground">{[preview.venue.city, preview.venue.state].filter(Boolean).join(", ")} · {preview.venue.status}</p>
+              <p>
+                {preview.venue.property_code} · {preview.venue.name}
+              </p>
+              <p className="text-muted-foreground">
+                {[preview.venue.city, preview.venue.state].filter(Boolean).join(", ")} ·{" "}
+                {preview.venue.status}
+              </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <h3 className="font-bold text-navy">Current owner</h3>
                 <p>{preview.current_owner?.full_name || "Unknown"}</p>
-                <p className="break-all text-muted-foreground">{preview.current_owner?.email || "—"}</p>
+                <p className="break-all text-muted-foreground">
+                  {preview.current_owner?.email || "—"}
+                </p>
               </div>
               <div>
                 <h3 className="font-bold text-navy">New owner</h3>
@@ -1596,8 +1724,14 @@ function VenueTransferDialog({
                 <p className="text-muted-foreground">{preview.new_owner.mobile || "—"}</p>
               </div>
             </div>
-            <p><strong>{preview.lead_count}</strong> enquiries will remain attached to this venue and appear in the new owner’s dashboard.</p>
-            <p className="text-xs text-muted-foreground">The venue stays in the admin panel. The previous owner loses venue and lead dashboard access; their approved contact requests are revoked.</p>
+            <p>
+              <strong>{preview.lead_count}</strong> enquiries will remain attached to this venue and
+              appear in the new owner’s dashboard.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              The venue stays in the admin panel. The previous owner loses venue and lead dashboard
+              access; their approved contact requests are revoked.
+            </p>
           </div>
         )}
 
