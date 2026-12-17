@@ -14,6 +14,13 @@ const updateOwnerContact = adminRouter.stack
 const importProperties = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties/import")
   .route.stack.at(-1).handle;
+const updateVerificationListing = adminRouter.stack
+  .find(
+    (layer) =>
+      layer.route?.path ===
+      "/verification-team/batches/:batchId/properties/:venueId/listing",
+  )
+  .route.stack.at(-1).handle;
 const previewExcelUploader = adminRouter.stack
   .find((layer) => layer.route?.path === "/excel-upload-team/preview")
   .route.stack.at(-1).handle;
@@ -535,7 +542,7 @@ test("bulk venue imports accept up to 1000 rows with bounded parallel creation",
   assert.equal(maxInFlight, 10);
 });
 
-test("bulk venue imports validate each row and create pending listings without photos", async () => {
+test("bulk venue imports accept partial rows and create pending listings without photos", async () => {
   const calls = [];
   const references = {
     venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
@@ -615,15 +622,11 @@ test("bulk venue imports validate each row and create pending listings without p
   };
   const result = await invoke(req, importProperties);
   assert.equal(result.error, undefined);
-  assert.equal(result.body.imported, 1);
+  assert.equal(result.body.imported, 3);
   assert.deepEqual(result.body.results, [
     { row: 2, success: true, venue_id: "venue-1", property_code: "VL-0001" },
-    { row: 3, success: false, error: "Row data is invalid or incomplete" },
-    {
-      row: 4,
-      success: false,
-      error: "Category does not match the selected listing purpose",
-    },
+    { row: 3, success: true, venue_id: "venue-1", property_code: "VL-0001" },
+    { row: 4, success: true, venue_id: "venue-1", property_code: "VL-0001" },
   ]);
   assert.equal(result.body.batch_status, "incomplete");
   const importCall = calls.find(
@@ -642,9 +645,11 @@ test("bulk venue imports validate each row and create pending listings without p
   assert.equal(importCall.args.p_venue.status, undefined);
   assert.equal(importCall.args.p_contact_email, "owner@example.test");
   assert.equal(importCall.args.p_venue.owner_id, undefined);
+  assert.equal(importCall.args.p_venue.gst_number, "");
+  assert.equal(importCall.args.p_venue.film_category, "");
 });
 
-test("bulk venue imports accept missing property contact details", async () => {
+test("bulk venue imports fill database-required text fields with empty strings", async () => {
   const calls = [];
   const references = {
     venue_categories: [{ id: "category-1", slug: "heritage", kind: "venue" }],
@@ -718,6 +723,136 @@ test("bulk venue imports accept missing property contact details", async () => {
   assert.equal(importCall.args.p_contact_name, null);
   assert.equal(importCall.args.p_contact_mobile, null);
   assert.equal(importCall.args.p_contact_email, null);
+  assert.equal(importCall.args.p_venue.area, "");
+  assert.equal(importCall.args.p_venue.pincode, "");
+  assert.equal(importCall.args.p_venue.gst_number, "");
+  assert.equal(importCall.args.p_venue.film_category, "");
+});
+
+test("Excel import accepts rows with every listing field omitted", async () => {
+  let venuePayload;
+  const result = await invoke(
+    {
+      body: { rows: [{}] },
+      user: {
+        id: "00000000-0000-4000-8000-000000000001",
+        isAdmin: true,
+        excelUploadOwnerAdminId: null,
+      },
+      client: {
+        async rpc(name, args) {
+          if (name === "create_excel_import_batch")
+            return {
+              data: "00000000-0000-4000-8000-000000000003",
+              error: null,
+            };
+          if (name === "finalize_excel_import_batch")
+            return { data: { status: "pending_approval" }, error: null };
+          venuePayload = args.p_venue;
+          return {
+            data: [{ id: "venue-1", property_code: "VL-0001" }],
+            error: null,
+          };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 1);
+  assert.equal(venuePayload.name, "Details pending");
+  assert.equal(venuePayload.category, "");
+  assert.equal(venuePayload.city, "");
+  assert.equal(venuePayload.suitable_for.length, 0);
+});
+
+test("bulk venue imports preserve database error messages for failed rows", async () => {
+  const result = await invoke(
+    {
+      body: { rows: [{}] },
+      user: {
+        id: "00000000-0000-4000-8000-000000000001",
+        isAdmin: true,
+        excelUploadOwnerAdminId: null,
+      },
+      client: {
+        async rpc(name) {
+          if (name === "create_excel_import_batch")
+            return {
+              data: "00000000-0000-4000-8000-000000000003",
+              error: null,
+            };
+          if (name === "finalize_excel_import_batch")
+            return { data: { status: "incomplete" }, error: null };
+          return {
+            data: null,
+            error: {
+              code: "23514",
+              message:
+                "new row violates check constraint venues_pincode_format",
+            },
+          };
+        },
+      },
+    },
+    importProperties,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.imported, 0);
+  assert.equal(
+    result.body.results[0].error,
+    "new row violates check constraint venues_pincode_format",
+  );
+});
+
+test("verification listing edits validate input and call the scoped database function", async () => {
+  const calls = [];
+  const batchId = "00000000-0000-4000-8000-000000000003";
+  const venueId = "00000000-0000-4000-8000-000000000004";
+  const listing = {
+    name: "",
+    category: "",
+    film_category: "",
+    city: "",
+    state: "",
+    area: "",
+    pincode: "",
+    address: "",
+    gst_number: "",
+    description: "",
+    subcategory: [],
+    film_subcategory: [],
+    amenities: [],
+    suitable_for: [],
+    booking_purposes: [],
+    booking_restrictions: [],
+  };
+  const client = {
+    async rpc(name, args) {
+      calls.push({ name, args });
+      return { data: { id: venueId }, error: null };
+    },
+  };
+  const bad = await invoke(
+    {
+      params: { batchId, venueId },
+      body: { ...listing, pincode: "bad" },
+      client,
+    },
+    updateVerificationListing,
+  );
+  assert.equal(bad.status, 400);
+  assert.equal(calls.length, 0);
+
+  const result = await invoke(
+    { params: { batchId, venueId }, body: listing, client },
+    updateVerificationListing,
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.listing.id, venueId);
+  assert.equal(calls[0].name, "update_excel_verification_listing");
+  assert.equal(calls[0].args.p_batch_id, batchId);
+  assert.equal(calls[0].args.p_venue_id, venueId);
 });
 
 test("Excel-only uploaders import venues under the granting admin account", async () => {
@@ -974,6 +1109,29 @@ test("Excel upload team SQL limits access and records every imported venue", asy
   assert.match(
     sql,
     /insert into public\.excel_verification_contact_edits \(\s*batch_id, venue_id, property_code, venue_name/i,
+  );
+  const listingUpdate = sql
+    .split(
+      "create or replace function public.update_excel_verification_listing",
+    )[1]
+    .split("$$;")[0];
+  assert.match(
+    sql,
+    /drop function if exists public\.get_excel_verification_batch_properties\(uuid\)/i,
+  );
+  assert.match(
+    sql,
+    /create or replace function public\.update_excel_verification_listing/i,
+  );
+  assert.match(listingUpdate, /assignment\.active/i);
+  assert.match(
+    listingUpdate,
+    /v_batch\.status not in \('pending_approval', 'approved'\)/i,
+  );
+  assert.match(listingUpdate, /venue\.owner_id = v_batch\.owner_admin_id/i);
+  assert.match(
+    importFunction,
+    /length\(coalesce\(p_venue ->> 'address', ''\)\) > 240/i,
   );
   assert.match(
     sql,

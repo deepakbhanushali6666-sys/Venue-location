@@ -118,6 +118,19 @@ export type VenueTransferPreview = {
     city: string;
     state: string;
     status: string;
+    category: string;
+    subcategory: string[];
+    film_category: string;
+    film_subcategory: string[];
+    area: string;
+    pincode: string;
+    address: string;
+    gst_number: string;
+    description: string;
+    amenities: string[];
+    suitable_for: string[];
+    booking_purposes: string[];
+    booking_restrictions: string[];
     owner_id: string;
   };
   current_owner: VenueTransferOwner | null;
@@ -381,6 +394,19 @@ export type ExcelVerificationProperty = {
   city: string;
   state: string;
   status: string;
+  category: string;
+  subcategory: string[];
+  film_category: string;
+  film_subcategory: string[];
+  area: string;
+  pincode: string;
+  address: string;
+  gst_number: string;
+  description: string;
+  amenities: string[];
+  suitable_for: string[];
+  booking_purposes: string[];
+  booking_restrictions: string[];
   contact_name: string | null;
   contact_mobile: string | null;
   contact_email: string | null;
@@ -437,6 +463,33 @@ export const updateExcelVerificationContact = (
       contact_email: string | null;
     };
   }>(`/admin/verification-team/batches/${batchId}/properties/${venueId}/contact`, contact);
+export type ExcelVerificationListingDetails = {
+  name: string;
+  category: string;
+  subcategory: string[];
+  film_category: string;
+  film_subcategory: string[];
+  city: string;
+  state: string;
+  area: string;
+  pincode: string;
+  address: string;
+  gst_number: string;
+  description: string;
+  amenities: string[];
+  suitable_for: string[];
+  booking_purposes: string[];
+  booking_restrictions: string[];
+};
+export const updateExcelVerificationListing = (
+  batchId: string,
+  venueId: string,
+  listing: ExcelVerificationListingDetails,
+) =>
+  patch<{ listing: unknown }>(
+    `/admin/verification-team/batches/${batchId}/properties/${venueId}/listing`,
+    listing,
+  );
 export type AdminProperty = {
   id: string;
   property_code: string;
@@ -466,22 +519,22 @@ export type AdminVenueImportRow = {
   owner_contact_name?: string;
   owner_contact_mobile?: string;
   owner_contact_email?: string;
-  name: string;
-  city: string;
-  state: string;
+  name?: string;
+  city?: string;
+  state?: string;
   area?: string;
   pincode?: string;
-  suitable_for: string[];
-  category: string;
-  subcategory: string[];
+  suitable_for?: string[];
+  category?: string;
+  subcategory?: string[];
   film_category?: string;
   film_subcategory?: string[];
-  address: string;
+  address?: string;
   gst_number?: string;
   description?: string;
-  amenities: string[];
-  booking_purposes: string[];
-  booking_restrictions: string[];
+  amenities?: string[];
+  booking_purposes?: string[];
+  booking_restrictions?: string[];
 };
 export type AdminVenueImportResult = {
   row: number;
