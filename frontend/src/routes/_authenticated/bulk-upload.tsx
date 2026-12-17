@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { readSheet } from "read-excel-file/browser";
 import { supabase } from "@/integrations/supabase/client";
 import { createXlsxTemplate } from "@/lib/xlsx-template";
+import { parseCsv } from "@/lib/csv";
 import { useRoles } from "@/hooks/useAuth";
 import {
   importAdminVenues,
@@ -34,17 +35,17 @@ const HEADERS = [
   "Owner Name",
   "Owner Mobile",
   "Owner Email",
-  "Venue Name*",
-  "State*",
-  "City*",
+  "Venue Name",
+  "State",
+  "City",
   "Area",
   "PIN Code",
-  "Listing Purpose(s)*",
-  "Venue Category*",
+  "Listing Purpose(s)",
+  "Venue Category",
   "Venue Subcategories",
   "Film Category",
   "Film Subcategories",
-  "Address*",
+  "Address",
   "GST Number",
   "Description",
   "Amenities",
@@ -119,18 +120,21 @@ function validateWorkbookRow(
   const ownerName = get("Owner Name*");
   const ownerMobile = get("Owner Mobile*");
   const ownerEmail = get("Owner Email*");
-  const venueName = get("Venue Name*");
-  const stateName = get("State*");
-  const cityName = get("City*");
-  const address = get("Address*");
-  const purposes = listValue(get("Listing Purpose(s)*"));
-  const venueCategoryName = get("Venue Category*");
+  const venueName = get("Venue Name");
+  const stateName = get("State");
+  const cityName = get("City");
+  const address = get("Address");
+  const purposes = listValue(get("Listing Purpose(s)"));
+  const venueCategoryName = get("Venue Category");
   const venueSubcategoryNames = listValue(get("Venue Subcategories"));
   const filmCategoryName = get("Film Category");
   const filmSubcategoryNames = listValue(get("Film Subcategories"));
   const amenityNames = listValue(get("Amenities"));
   const bookingPurposes = listValue(get("Booking Purposes"));
   const bookingRestrictions = listValue(get("Booking Restrictions"));
+  const invalidListingPurposes = purposes.filter(
+    (item) => !LISTING_PURPOSES.some((allowed) => allowed.toLowerCase() === item.toLowerCase()),
+  );
   const includesVenue = purposes.some((item) => item.toLowerCase() === "venue bookings");
   const includesFilm = purposes.some((item) => item.toLowerCase() === "film shooting locations");
   const filmOnly = includesFilm && !includesVenue;
@@ -138,80 +142,38 @@ function validateWorkbookRow(
   const categoryChoices = filmOnly ? metadata.filmCategories : metadata.venueCategories;
   const category = matchByName(categoryChoices, venueCategoryName);
   const filmCategory = filmOnly
-    ? category
+    ? (category ?? matchByName(metadata.filmCategories, venueCategoryName))
     : venueAndFilm
       ? matchByName(metadata.filmCategories, filmCategoryName)
       : undefined;
-  const state = matchByName(
-    metadata.locations.filter((item) => item.kind === "state"),
-    stateName,
-  );
-  const city = matchByName(
-    metadata.locations.filter((item) => item.kind === "city" && item.state_id === state?.id),
-    cityName,
-  );
-  const errorsForList = (label: string, values: string[], allowed: string[]) => {
-    const invalid = values.filter(
-      (value) => !allowed.some((item) => item.toLowerCase() === value.toLowerCase()),
-    );
-    if (invalid.length)
-      errors.push(`${label}: unknown value${invalid.length > 1 ? "s" : ""} ${invalid.join(", ")}`);
-  };
-
   if (ownerName && (ownerName.length < 2 || ownerName.length > 80))
     errors.push("Owner Name must be 2–80 characters when provided");
   if (ownerMobile && !/^[0-9+\s-]{8,15}$/.test(ownerMobile))
     errors.push("Owner Mobile must be a valid 8–15 digit phone number");
   if (ownerEmail && (ownerEmail.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)))
     errors.push("Owner Email is invalid");
-  if (venueName.length < 2 || venueName.length > 120)
-    errors.push("Venue Name must be 2–120 characters");
-  if (!state) errors.push("State must match a state in the reference sheet");
-  if (!city) errors.push("City must belong to the selected State");
+  if (venueName.length > 120) errors.push("Venue Name must be at most 120 characters");
+  if (stateName.length > 120) errors.push("State must be at most 120 characters");
+  if (cityName.length > 120) errors.push("City must be at most 120 characters");
   if (get("Area").length > 120) errors.push("Area must be at most 120 characters");
   if (get("PIN Code") && !/^[1-9][0-9]{5}$/.test(get("PIN Code")))
     errors.push("PIN Code must be a 6-digit Indian PIN");
-  if (!purposes.length || purposes.length > 2)
-    errors.push("Select Venue Bookings and/or Film Shooting Locations");
-  errorsForList("Listing Purpose(s)", purposes, LISTING_PURPOSES);
-  if (!category) errors.push(`Category must match a ${filmOnly ? "film" : "venue"} category`);
-  if (venueAndFilm && !filmCategory)
-    errors.push("Film Category is required when both listing purposes are selected");
-  if (category)
-    errorsForList(
-      "Venue Subcategories",
-      venueSubcategoryNames,
-      category.subcategories.map((item) => item.name),
+  if (purposes.length > 2) errors.push("Choose at most two listing purposes");
+  if (invalidListingPurposes.length)
+    errors.push(
+      `Listing Purpose(s): unsupported value${invalidListingPurposes.length > 1 ? "s" : ""} ${invalidListingPurposes.join(", ")}`,
     );
-  if (filmCategory)
-    errorsForList(
-      "Film Subcategories",
-      filmSubcategoryNames,
-      filmCategory.subcategories.map((item) => item.name),
-    );
-  if (address.length < 5 || address.length > 240) errors.push("Address must be 5–240 characters");
+  if (address.length > 240) errors.push("Address must be at most 240 characters");
   if (get("GST Number").length > 20) errors.push("GST Number must be at most 20 characters");
   if (get("Description").length > 600) errors.push("Description must be at most 600 characters");
-  errorsForList(
-    "Amenities",
-    amenityNames,
-    metadata.amenities.map((item) => item.name),
-  );
-  errorsForList(
-    "Booking Purposes",
-    bookingPurposes,
-    metadata.purposes.map((item) => item.name),
-  );
-  errorsForList("Booking Restrictions", bookingRestrictions, BOOKING_RESTRICTIONS);
-
   const normalizedListingPurposes = purposes
     .map((item) => LISTING_PURPOSES.find((purpose) => purpose.toLowerCase() === item.toLowerCase()))
     .filter((item): item is string => Boolean(item));
   const resolvedAmenities = amenityNames
-    .map((name) => matchByName(metadata.amenities, name)?.name)
+    .map((name) => matchByName(metadata.amenities, name)?.name ?? name)
     .filter((item): item is string => Boolean(item));
   const resolvedBookingPurposes = bookingPurposes
-    .map((name) => matchByName(metadata.purposes, name)?.name)
+    .map((name) => matchByName(metadata.purposes, name)?.name ?? name)
     .filter((item): item is string => Boolean(item));
   const payload: AdminVenueImportRow = {
     ...(ownerName ? { owner_contact_name: ownerName } : {}),
@@ -223,11 +185,25 @@ function validateWorkbookRow(
     area: get("Area"),
     pincode: get("PIN Code"),
     suitable_for: normalizedListingPurposes,
-    category: category?.slug ?? "",
+    category:
+      category?.slug ??
+      venueCategoryName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, ""),
     subcategory: venueSubcategoryNames.map(
       (name) => matchByName(category?.subcategories ?? [], name)?.name ?? name,
     ),
-    ...(filmCategory ? { film_category: filmCategory.slug } : {}),
+    ...(filmCategory
+      ? { film_category: filmCategory.slug }
+      : filmCategoryName
+        ? {
+            film_category: filmCategoryName
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-|-$/g, ""),
+          }
+        : {}),
     film_subcategory: filmSubcategoryNames.map(
       (name) => matchByName(filmCategory?.subcategories ?? [], name)?.name ?? name,
     ),
@@ -337,7 +313,10 @@ function BulkUploadPage() {
       ["Add one property per row on the Venue Listings sheet. Do not rename its headers."],
       ["Separate multiple values in list columns with commas or semicolons."],
       [
-        "Venue name, state, city, listing purpose, category and address are required. Owner name, mobile and email are optional.",
+        "All listing and owner-contact fields are optional. Fill in what you know; details can be completed later.",
+      ],
+      [
+        "Rows with only partial details stay pending until an admin reviews and approves the batch.",
       ],
       [
         "For owner mobile and PIN Code, format the spreadsheet cells as Text to preserve leading zeroes.",
@@ -426,7 +405,9 @@ function BulkUploadPage() {
       return;
     }
     try {
-      const sheet = await readSheet(file, "Venue Listings");
+      const sheet = file.name.toLowerCase().endsWith(".csv")
+        ? parseCsv(await file.text())
+        : await readSheet(file, "Venue Listings");
       if (!sheet.length) throw new Error('The workbook has no "Venue Listings" header row');
       const headerCells = sheet[0];
       if (!headerCells) throw new Error('The workbook has no "Venue Listings" header row');
@@ -434,22 +415,13 @@ function BulkUploadPage() {
       const headerIndexes = new Map<string, number>(
         headerRow.map((header, index): [string, number] => [header, index]),
       );
-      const requiredHeaders = [
-        "Venue Name*",
-        "State*",
-        "City*",
-        "Listing Purpose(s)*",
-        "Venue Category*",
-        "Address*",
-      ];
-      const missingHeaders = requiredHeaders.filter(
-        (header) => !headerIndexes.has(HEADER_KEY(header)),
-      );
-      if (missingHeaders.length)
-        throw new Error(`Missing required columns: ${missingHeaders.join(", ")}`);
       const meaningfulHeaders = headerRow.filter(Boolean);
       if (new Set(meaningfulHeaders).size !== meaningfulHeaders.length)
         throw new Error("The header row contains duplicate column names");
+      if (
+        !meaningfulHeaders.some((header) => HEADERS.some((known) => HEADER_KEY(known) === header))
+      )
+        throw new Error("The header row does not contain any recognized template columns");
       const dataRows = sheet
         .slice(1)
         .map((cells, index) => ({ cells: cells.map(cellText), row: index + 2 }))
@@ -582,13 +554,13 @@ function BulkUploadPage() {
               <Upload className="h-5 w-5" /> 2. Upload and preview
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Complete the Venue Listings sheet and upload the .xlsx file. Owner name, mobile, and
-              email are optional and can be added later. Maximum {MAX_ROWS} rows and 5 MB.
+              Fill in any details you have; all columns are optional. Upload the .xlsx template or a
+              .csv with matching headers. Maximum {MAX_ROWS} rows and 5 MB.
             </p>
             <input
               ref={fileRef}
               type="file"
-              accept=".xlsx"
+              accept=".xlsx,.csv"
               onChange={(event) => void parseFile(event)}
               className="sr-only"
             />
@@ -598,17 +570,18 @@ function BulkUploadPage() {
               disabled={Boolean(loadError) || busy}
               className="mt-4 rounded-md bg-navy px-4 py-2.5 text-sm font-bold text-navy-foreground disabled:opacity-50"
             >
-              Choose Excel file
+              Choose Excel or CSV file
             </button>
             {fileName && <span className="ml-3 text-sm text-muted-foreground">{fileName}</span>}
           </div>
         </div>
 
         <div className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950">
-          <strong>Important:</strong> Imported listings are created as pending, with no photos,
-          under the importing admin account. After the actual owner creates an account, transfer
-          ownership using the existing Transfer Property page. The listing contact details in the
-          sheet are property contacts, not login credentials.
+          <strong>Important:</strong> Imported listings are created as pending and have no photos. A
+          blank venue name displays as “Details pending.” Admin approval makes the listing public,
+          even if details are incomplete, so assign a verifier to complete it promptly. Photos must
+          be added separately. Imported listings belong to the importing admin until transferred to
+          the actual owner.
         </div>
 
         {lastBatch && (

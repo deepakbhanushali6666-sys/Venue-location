@@ -55,18 +55,20 @@ After `migration.sql` and `verified_listing_payment.sql`, run
 `venue_owner_transfers.sql` on fresh databases before using ownership transfers
 as well.
 
-Admins can bulk-create pending venue listings from **Admin Panel > Excel Venue
-Upload**. Download the workbook template, add one venue per row on the
-**Venue Listings** sheet, upload it for row-by-row validation, then confirm the
-import (up to 1,000 venue rows per workbook). The template includes current location, category, amenity, and booking
-purpose references. Owner contact columns are optional and can be filled later
-from **Property Codes**. Photos are intentionally excluded and must be uploaded
-manually afterward. Imported listings initially belong to the importing admin;
-use **Transfer Property** once the actual owner has an account.
+Admins and authorized uploaders can bulk-create pending venue listings from
+**Admin Panel > Excel Venue Upload**. Download the workbook template, add one
+property per row on the **Venue Listings** sheet, then upload an `.xlsx` workbook
+or `.csv` with matching headers (up to 1,000 rows). Every field is optional;
+unknown category, location, and list values are retained for later review.
+Rows without a venue name are created with the placeholder **Details pending**.
+Photos are not included and must be added manually. Imported listings initially
+belong to the importing admin; use **Transfer Property** once the actual owner
+has an account.
 
 To grant upload-only access to staff, first run
 [`supabase/excel_upload_team.sql`](supabase/excel_upload_team.sql) after
-`migration.sql`, `verified_listing_payment.sql`, and `location_states.sql`.
+`migration.sql`, `verified_listing_payment.sql`, `venue_dual_categories.sql`,
+`venue_location_fields.sql`, and `location_states.sql`.
 From **Admin Panel >
 Excel Upload Team & Activity**, an admin can look up an existing account by
 email, preview the account details, then grant or revoke Excel upload access.
@@ -84,13 +86,16 @@ approve the entire batch in one action; approval changes every batch property
 from pending to approved in one database transaction. A batch with failed or
 missing rows is marked incomplete and cannot be approved together. Admins can
 assign a completed batch to a verifier's existing account by email. Verifiers
-can see and edit property contacts only for currently assigned batches; each
-edit records the verifier, original uploader, property, time, and previous/new
-contact values. Admins can revoke or replace the assignment at any time.
+can edit listing details and property contacts for currently assigned batches,
+including after approval makes the listings public. Each contact change records
+the verifier, original uploader, property, time, and previous/new contact
+values. Listing changes are recorded in the venue audit log. Photos are managed
+separately. Admins can revoke or replace the assignment at any time.
 
 On databases where `excel_upload_team.sql` was already applied, re-run the
 updated script before deploying batch imports, approve-all, or verification
-access. It adds the batch and audit tables and replaces the import function.
+access. It adds the batch and audit tables and replaces the import and
+verification functions.
 
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts
 allow 10 photos per property, the INR 3,650 annual plan allows 20, and the
@@ -309,6 +314,7 @@ cutting off faces; older portrait images may have padding until recropped.
 ### Frontend → Vercel
 
 When importing this repo in Vercel:
+
 - **Root Directory**: `frontend`
 - **Build Command**: `npm run build` (auto-detected)
 - **Output Directory**: `dist` (auto-detected)
@@ -322,6 +328,7 @@ client-side routing (TanStack Router) to work on refresh/direct links.
 ### Backend → Render (or Railway)
 
 `backend/render.yaml` is a ready-to-use Render Blueprint. On Render:
+
 - **Root Directory**: `backend`
 - **Build Command**: `npm install && npm run build`
 - **Start Command**: `npm start`

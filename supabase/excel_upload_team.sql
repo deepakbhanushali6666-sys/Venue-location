@@ -504,6 +504,8 @@ $$;
 revoke all on function public.revoke_excel_batch_verifier(uuid) from public, anon;
 grant execute on function public.revoke_excel_batch_verifier(uuid) to authenticated;
 
+drop function if exists public.get_excel_verification_batch_properties(uuid);
+
 create or replace function public.get_excel_verification_batch_properties(p_batch_id uuid)
 returns table (
   venue_id uuid,
@@ -512,6 +514,19 @@ returns table (
   city text,
   state text,
   status text,
+  category text,
+  subcategory text[],
+  film_category text,
+  film_subcategory text[],
+  area text,
+  pincode text,
+  address text,
+  gst_number text,
+  description text,
+  amenities text[],
+  suitable_for text[],
+  booking_purposes text[],
+  booking_restrictions text[],
   contact_name text,
   contact_mobile text,
   contact_email text,
@@ -541,8 +556,11 @@ begin
   end if;
 
   return query
-  select venue.id, imported.property_code, imported.venue_name,
-         imported.city, imported.state, venue.status::text,
+  select venue.id, imported.property_code, venue.name,
+         venue.city, venue.state, venue.status::text,
+         venue.category, venue.subcategory, venue.film_category, venue.film_subcategory,
+         venue.area, venue.pincode, venue.address, venue.gst_number, venue.description,
+         venue.amenities, venue.suitable_for, venue.booking_purposes, venue.booking_restrictions,
          contact.contact_name, contact.contact_mobile, contact.contact_email,
          imported.uploader_id, imported.uploader_name, imported.uploader_email
   from public.excel_venue_imports imported
@@ -683,6 +701,184 @@ revoke all on function public.update_excel_verification_contact(uuid, uuid, text
 grant execute on function public.update_excel_verification_contact(uuid, uuid, text, text, text)
   to authenticated;
 
+create or replace function public.update_excel_verification_listing(
+  p_batch_id uuid,
+  p_venue_id uuid,
+  p_listing jsonb
+)
+returns public.venues
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_batch public.excel_venue_import_batches;
+  v_assignment public.excel_verification_assignments;
+  v_import public.excel_venue_imports;
+  v_old_venue public.venues;
+  v_venue public.venues;
+begin
+  select * into v_batch
+  from public.excel_venue_import_batches
+  where id = p_batch_id
+  for share;
+  if not found then
+    raise exception 'Verification batch not found' using errcode = 'P0002';
+  end if;
+
+  if v_batch.owner_admin_id = auth.uid() and public.has_role(auth.uid(), 'admin') then
+    null;
+  else
+    select * into v_assignment
+    from public.excel_verification_assignments assignment
+    where assignment.batch_id = p_batch_id
+      and assignment.owner_admin_id = v_batch.owner_admin_id
+      and assignment.verifier_id = auth.uid()
+      and assignment.active
+    for share;
+    if not found then
+      raise exception 'Listing editing access for this batch is not active'
+        using errcode = '42501';
+    end if;
+    if v_batch.status not in ('pending_approval', 'approved') then
+      raise exception 'Listing editing is available only for complete batches'
+        using errcode = '42501';
+    end if;
+  end if;
+
+  if jsonb_typeof(p_listing) is distinct from 'object'
+     or jsonb_typeof(p_listing -> 'name') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'category') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'subcategory') is distinct from 'array'
+     or jsonb_typeof(p_listing -> 'film_category') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'film_subcategory') is distinct from 'array'
+     or jsonb_typeof(p_listing -> 'city') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'state') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'area') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'pincode') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'address') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'gst_number') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'description') is distinct from 'string'
+     or jsonb_typeof(p_listing -> 'amenities') is distinct from 'array'
+     or jsonb_typeof(p_listing -> 'suitable_for') is distinct from 'array'
+     or jsonb_typeof(p_listing -> 'booking_purposes') is distinct from 'array'
+     or jsonb_typeof(p_listing -> 'booking_restrictions') is distinct from 'array'
+     or length(p_listing ->> 'name') > 120
+     or length(p_listing ->> 'category') > 120
+     or length(p_listing ->> 'film_category') > 120
+     or length(p_listing ->> 'city') > 120
+     or length(p_listing ->> 'state') > 120
+     or length(p_listing ->> 'area') > 120
+     or length(p_listing ->> 'pincode') > 6
+     or (p_listing ->> 'pincode' <> ''
+         and (p_listing ->> 'pincode') !~ '^[1-9][0-9]{5}$')
+     or length(p_listing ->> 'address') > 240
+     or length(p_listing ->> 'gst_number') > 20
+     or length(p_listing ->> 'description') > 600
+     or jsonb_array_length(p_listing -> 'subcategory') > 50
+     or jsonb_array_length(p_listing -> 'film_subcategory') > 50
+     or jsonb_array_length(p_listing -> 'amenities') > 50
+     or jsonb_array_length(p_listing -> 'suitable_for') > 2
+     or jsonb_array_length(p_listing -> 'booking_purposes') > 50
+     or jsonb_array_length(p_listing -> 'booking_restrictions') > 8 then
+    raise exception 'Listing details are invalid or exceed the allowed limits'
+      using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(
+      (p_listing -> 'subcategory') || (p_listing -> 'film_subcategory')
+      || (p_listing -> 'amenities') || (p_listing -> 'suitable_for')
+      || (p_listing -> 'booking_purposes') || (p_listing -> 'booking_restrictions')
+    ) as item(value)
+    where jsonb_typeof(item.value) <> 'string'
+       or length(item.value #>> '{}') > 120
+       or length(trim(item.value #>> '{}')) = 0
+  ) then
+    raise exception 'Listing detail lists contain invalid values' using errcode = '22023';
+  end if;
+  if exists (
+    select 1
+    from jsonb_array_elements_text(p_listing -> 'suitable_for') as item(value)
+    where item.value not in ('Venue Bookings', 'Film Shooting Locations')
+  ) then
+    raise exception 'Listing purpose is not supported' using errcode = '22023';
+  end if;
+
+  select * into v_import
+  from public.excel_venue_imports
+  where batch_id = p_batch_id and venue_id = p_venue_id;
+  if not found then
+    raise exception 'Property is not part of this Excel batch' using errcode = '42501';
+  end if;
+
+  select * into v_old_venue
+  from public.venues venue
+  where venue.id = p_venue_id and venue.owner_id = v_batch.owner_admin_id
+  for update;
+  if not found then
+    raise exception 'Imported property was not found' using errcode = 'P0002';
+  end if;
+
+  update public.venues venue
+  set name = p_listing ->> 'name',
+      category = p_listing ->> 'category',
+      subcategory = array(select jsonb_array_elements_text(p_listing -> 'subcategory')),
+      film_category = p_listing ->> 'film_category',
+      film_subcategory = array(select jsonb_array_elements_text(p_listing -> 'film_subcategory')),
+      city = p_listing ->> 'city',
+      state = p_listing ->> 'state',
+      area = p_listing ->> 'area',
+      pincode = p_listing ->> 'pincode',
+      address = p_listing ->> 'address',
+      gst_number = p_listing ->> 'gst_number',
+      description = p_listing ->> 'description',
+      amenities = array(select jsonb_array_elements_text(p_listing -> 'amenities')),
+      suitable_for = array(select jsonb_array_elements_text(p_listing -> 'suitable_for')),
+      booking_purposes = array(select jsonb_array_elements_text(p_listing -> 'booking_purposes')),
+      booking_restrictions = array(select jsonb_array_elements_text(p_listing -> 'booking_restrictions'))
+  where venue.id = p_venue_id and venue.owner_id = v_batch.owner_admin_id
+  returning venue.* into v_venue;
+  if not found then
+    raise exception 'Imported property was not found' using errcode = 'P0002';
+  end if;
+
+  insert into public.audit_log (
+    actor_id, action, entity_type, entity_id, entity_label, from_value, to_value
+  ) values (
+    auth.uid(), 'excel_verification_listing_updated', 'venue', p_venue_id,
+    v_import.property_code || ' · ' || v_import.venue_name,
+    jsonb_build_object(
+      'name', v_old_venue.name, 'category', v_old_venue.category,
+      'subcategory', v_old_venue.subcategory, 'film_category', v_old_venue.film_category,
+      'film_subcategory', v_old_venue.film_subcategory, 'city', v_old_venue.city,
+      'state', v_old_venue.state, 'area', v_old_venue.area, 'pincode', v_old_venue.pincode,
+      'address', v_old_venue.address, 'gst_number', v_old_venue.gst_number,
+      'description', v_old_venue.description, 'amenities', v_old_venue.amenities,
+      'suitable_for', v_old_venue.suitable_for, 'booking_purposes', v_old_venue.booking_purposes,
+      'booking_restrictions', v_old_venue.booking_restrictions
+    )::text,
+    jsonb_build_object(
+      'name', v_venue.name, 'category', v_venue.category,
+      'subcategory', v_venue.subcategory, 'film_category', v_venue.film_category,
+      'film_subcategory', v_venue.film_subcategory, 'city', v_venue.city,
+      'state', v_venue.state, 'area', v_venue.area, 'pincode', v_venue.pincode,
+      'address', v_venue.address, 'gst_number', v_venue.gst_number,
+      'description', v_venue.description, 'amenities', v_venue.amenities,
+      'suitable_for', v_venue.suitable_for, 'booking_purposes', v_venue.booking_purposes,
+      'booking_restrictions', v_venue.booking_restrictions
+    )::text
+  );
+  return v_venue;
+end;
+$$;
+
+revoke all on function public.update_excel_verification_listing(uuid, uuid, jsonb)
+  from public, anon;
+grant execute on function public.update_excel_verification_listing(uuid, uuid, jsonb)
+  to authenticated;
+
 alter table public.excel_venue_imports enable row level security;
 
 drop policy if exists "Admins can view their Excel venue imports"
@@ -722,9 +918,6 @@ declare
   v_contact_name text := nullif(trim(p_contact_name), '');
   v_contact_mobile text := nullif(trim(p_contact_mobile), '');
   v_contact_email text := nullif(lower(trim(p_contact_email)), '');
-  v_category_id uuid;
-  v_film_category_id uuid;
-  v_film_only boolean;
   v_batch_id uuid;
 begin
   if v_uploader_id is null then
@@ -780,11 +973,12 @@ begin
      or (p_venue ? 'gst_number' and jsonb_typeof(p_venue -> 'gst_number') not in ('string', 'null'))
      or (p_venue ? 'description' and jsonb_typeof(p_venue -> 'description') not in ('string', 'null'))
      or (p_venue ? 'film_category' and jsonb_typeof(p_venue -> 'film_category') not in ('string', 'null'))
-     or length(trim(coalesce(p_venue ->> 'name', ''))) not between 2 and 120
+     or length(coalesce(p_venue ->> 'name', '')) > 120
      or length(trim(coalesce(p_venue ->> 'slug', ''))) not between 1 and 120
-     or length(trim(coalesce(p_venue ->> 'city', ''))) not between 1 and 120
-     or length(trim(coalesce(p_venue ->> 'state', ''))) not between 1 and 120
-     or length(trim(coalesce(p_venue ->> 'address', ''))) not between 5 and 240
+     or length(coalesce(p_venue ->> 'category', '')) > 120
+     or length(coalesce(p_venue ->> 'city', '')) > 120
+     or length(coalesce(p_venue ->> 'state', '')) > 120
+     or length(coalesce(p_venue ->> 'address', '')) > 240
      or length(coalesce(p_venue ->> 'area', '')) > 120
      or length(coalesce(p_venue ->> 'pincode', '')) > 6
      or (nullif(trim(p_venue ->> 'pincode'), '') is not null
@@ -792,7 +986,7 @@ begin
      or length(coalesce(p_venue ->> 'gst_number', '')) > 20
      or length(coalesce(p_venue ->> 'description', '')) > 600
      or jsonb_typeof(p_venue -> 'suitable_for') is distinct from 'array'
-     or jsonb_array_length(p_venue -> 'suitable_for') not between 1 and 2
+     or jsonb_array_length(p_venue -> 'suitable_for') > 2
      or jsonb_typeof(p_venue -> 'subcategory') is distinct from 'array'
      or jsonb_typeof(p_venue -> 'film_subcategory') is distinct from 'array'
      or jsonb_typeof(p_venue -> 'amenities') is distinct from 'array'
@@ -830,93 +1024,6 @@ begin
        or length(trim(item.value #>> '{}')) = 0
   ) then
     raise exception 'Venue import arrays contain invalid values' using errcode = '22023';
-  end if;
-
-  if exists (
-    select 1
-    from jsonb_array_elements_text(p_venue -> 'booking_restrictions') as item(value)
-    where item.value not in (
-      'No night shoots', 'No alcohol', 'No loud music', 'No weddings',
-      'No parties', 'No overnight stay', 'No large crews', 'Other restrictions'
-    )
-  ) then
-    raise exception 'Venue import contains an unsupported booking restriction'
-      using errcode = '22023';
-  end if;
-
-  v_film_only := ((p_venue -> 'suitable_for') ? 'Film Shooting Locations')
-    and not ((p_venue -> 'suitable_for') ? 'Venue Bookings');
-
-  select category.id into v_category_id
-  from public.venue_categories as category
-  where category.slug = p_venue ->> 'category'
-    and category.kind = case when v_film_only then 'film' else 'venue' end;
-  if v_category_id is null then
-    raise exception 'Venue import category is invalid' using errcode = '22023';
-  end if;
-
-  if exists (
-    select 1
-    from jsonb_array_elements_text(p_venue -> 'subcategory') as item(value)
-    where not exists (
-      select 1 from public.venue_subcategories as subcategory
-      where subcategory.category_id = v_category_id
-        and lower(subcategory.name) = lower(item.value)
-    )
-  ) then
-    raise exception 'Venue import subcategory is invalid' using errcode = '22023';
-  end if;
-
-  if not exists (
-    select 1
-    from public.venue_locations as state
-    join public.venue_locations as city
-      on city.state_id = state.id and city.kind = 'city'
-    where state.kind = 'state'
-      and lower(state.name) = lower(trim(p_venue ->> 'state'))
-      and lower(city.name) = lower(trim(p_venue ->> 'city'))
-  ) then
-    raise exception 'Venue import city or state is invalid' using errcode = '22023';
-  end if;
-
-  if (p_venue -> 'suitable_for') ? 'Film Shooting Locations' then
-    select category.id into v_film_category_id
-    from public.venue_categories as category
-    where category.slug = p_venue ->> 'film_category'
-      and category.kind = 'film';
-    if v_film_category_id is null or exists (
-      select 1
-      from jsonb_array_elements_text(p_venue -> 'film_subcategory') as item(value)
-      where not exists (
-        select 1 from public.venue_subcategories as subcategory
-        where subcategory.category_id = v_film_category_id
-          and lower(subcategory.name) = lower(item.value)
-      )
-    ) then
-      raise exception 'Venue import film category is invalid' using errcode = '22023';
-    end if;
-  elsif jsonb_array_length(p_venue -> 'film_subcategory') > 0
-     or nullif(trim(p_venue ->> 'film_category'), '') is not null then
-    raise exception 'Film details require a film listing purpose' using errcode = '22023';
-  end if;
-
-  if exists (
-    select 1
-    from jsonb_array_elements_text(p_venue -> 'amenities') as item(value)
-    where not exists (
-      select 1 from public.venue_amenities as amenity
-      where lower(amenity.name) = lower(item.value)
-    )
-  ) or exists (
-    select 1
-    from jsonb_array_elements_text(p_venue -> 'booking_purposes') as item(value)
-    where not exists (
-      select 1 from public.venue_purposes as purpose
-      where lower(purpose.name) = lower(item.value)
-    )
-  ) then
-    raise exception 'Venue import amenities or booking purposes are invalid'
-      using errcode = '22023';
   end if;
 
   select coalesce(profile.full_name, ''), coalesce(profile.email, '')

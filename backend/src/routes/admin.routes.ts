@@ -18,37 +18,26 @@ const MAX_IMPORT_ROWS = 1000;
 const IMPORT_CONCURRENCY = 10;
 const IMPORT_PAGE_SIZE = 50;
 const LISTING_PURPOSES = ["Venue Bookings", "Film Shooting Locations"];
-const BOOKING_RESTRICTIONS = [
-  "No night shoots",
-  "No alcohol",
-  "No loud music",
-  "No weddings",
-  "No parties",
-  "No overnight stay",
-  "No large crews",
-  "Other restrictions",
-];
-
 type VenueImportRow = {
   owner_contact_name?: string;
   owner_contact_mobile?: string;
   owner_contact_email?: string;
-  name: string;
-  city: string;
-  state: string;
+  name?: string;
+  city?: string;
+  state?: string;
   area?: string;
   pincode?: string;
-  suitable_for: string[];
-  category: string;
-  subcategory: string[];
+  suitable_for?: string[];
+  category?: string;
+  subcategory?: string[];
   film_category?: string;
   film_subcategory?: string[];
-  address: string;
+  address?: string;
   gst_number?: string;
   description?: string;
-  amenities: string[];
-  booking_purposes: string[];
-  booking_restrictions: string[];
+  amenities?: string[];
+  booking_purposes?: string[];
+  booking_restrictions?: string[];
 };
 
 function isText(
@@ -85,6 +74,10 @@ function isTextArray(value: unknown, maxItems = 50): value is string[] {
   );
 }
 
+function isOptionalTextArray(value: unknown, maxItems = 50) {
+  return value === undefined || value === null || isTextArray(value, maxItems);
+}
+
 function validateVenueImportRow(value: unknown): value is VenueImportRow {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
@@ -100,27 +93,29 @@ function validateVenueImportRow(value: unknown): value is VenueImportRow {
       row.owner_contact_email === "" ||
       (typeof row.owner_contact_email === "string" &&
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.owner_contact_email.trim()))) &&
-    isText(row.name, 2, 120) &&
-    isText(row.city, 1, 120) &&
-    isText(row.state, 1, 120) &&
+    isOptionalText(row.name, 0, 120) &&
+    isOptionalText(row.city, 0, 120) &&
+    isOptionalText(row.state, 0, 120) &&
     (row.area === undefined || isText(row.area, 0, 120)) &&
     (row.pincode === undefined ||
       row.pincode === "" ||
       (typeof row.pincode === "string" &&
         /^[1-9][0-9]{5}$/.test(row.pincode))) &&
-    isTextArray(row.suitable_for, 2) &&
-    row.suitable_for.length > 0 &&
-    row.suitable_for.every((purpose) => LISTING_PURPOSES.includes(purpose)) &&
-    isText(row.category, 1, 120) &&
-    isTextArray(row.subcategory) &&
-    (row.film_category === undefined || isText(row.film_category, 1, 120)) &&
-    (row.film_subcategory === undefined || isTextArray(row.film_subcategory)) &&
-    isText(row.address, 5, 240) &&
+    isOptionalTextArray(row.suitable_for, 2) &&
+    (row.suitable_for ?? []).length <= 2 &&
+    (row.suitable_for ?? []).every((purpose) =>
+      LISTING_PURPOSES.includes(purpose),
+    ) &&
+    isOptionalText(row.category, 0, 120) &&
+    isOptionalTextArray(row.subcategory) &&
+    isOptionalText(row.film_category, 0, 120) &&
+    isOptionalTextArray(row.film_subcategory) &&
+    isOptionalText(row.address, 0, 240) &&
     (row.gst_number === undefined || isText(row.gst_number, 0, 20)) &&
     (row.description === undefined || isText(row.description, 0, 600)) &&
-    isTextArray(row.amenities) &&
-    isTextArray(row.booking_purposes) &&
-    isTextArray(row.booking_restrictions)
+    isOptionalTextArray(row.amenities) &&
+    isOptionalTextArray(row.booking_purposes) &&
+    isOptionalTextArray(row.booking_restrictions)
   );
 }
 
@@ -134,10 +129,6 @@ function slugify(value: string) {
       .replace(/^-|-$/g, "")
       .slice(0, 80) || "venue"
   );
-}
-
-function sameName(left: string, right: string) {
-  return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 }
 
 function isEmail(value: string) {
@@ -984,6 +975,113 @@ adminRouter.patch(
   },
 );
 
+adminRouter.patch(
+  "/verification-team/batches/:batchId/properties/:venueId/listing",
+  requireAuth,
+  async (req: AuthedRequest, res, next) => {
+    try {
+      const { batchId, venueId } = req.params;
+      if (!UUID_PATTERN.test(batchId) || !UUID_PATTERN.test(venueId)) {
+        res
+          .status(400)
+          .json({ error: "Valid batch and property IDs are required" });
+        return;
+      }
+      const fields = [
+        "name",
+        "category",
+        "film_category",
+        "city",
+        "state",
+        "area",
+        "pincode",
+        "address",
+        "gst_number",
+        "description",
+      ] as const;
+      const arrays = [
+        "subcategory",
+        "film_subcategory",
+        "amenities",
+        "suitable_for",
+        "booking_purposes",
+        "booking_restrictions",
+      ] as const;
+      const listing = req.body as Record<string, unknown> | undefined;
+      if (
+        !listing ||
+        typeof listing !== "object" ||
+        fields.some((field) => typeof listing[field] !== "string") ||
+        arrays.some(
+          (field) =>
+            !Array.isArray(listing[field]) ||
+            !(listing[field] as unknown[]).every(
+              (item) => typeof item === "string",
+            ),
+        )
+      ) {
+        res.status(400).json({
+          error: "Provide all listing details in the expected format",
+        });
+        return;
+      }
+      const normalized = Object.fromEntries(
+        fields.map((field) => [field, (listing[field] as string).trim()]),
+      );
+      if (
+        (normalized.name as string).length > 120 ||
+        (normalized.category as string).length > 120 ||
+        (normalized.film_category as string).length > 120 ||
+        (normalized.city as string).length > 120 ||
+        (normalized.state as string).length > 120 ||
+        (normalized.area as string).length > 120 ||
+        (normalized.pincode as string).length > 6 ||
+        ((normalized.pincode as string) !== "" &&
+          !/^[1-9][0-9]{5}$/.test(normalized.pincode as string)) ||
+        (normalized.address as string).length > 240 ||
+        (normalized.gst_number as string).length > 20 ||
+        (normalized.description as string).length > 600 ||
+        arrays.some(
+          (field) =>
+            (listing[field] as string[]).length >
+              (field === "suitable_for"
+                ? 2
+                : field === "booking_restrictions"
+                  ? 8
+                  : 50) ||
+            (listing[field] as string[]).some(
+              (item) => !item.trim() || item.length > 120,
+            ),
+        ) ||
+        (listing.suitable_for as string[]).some(
+          (purpose) => !LISTING_PURPOSES.includes(purpose),
+        )
+      ) {
+        res
+          .status(400)
+          .json({ error: "Listing details exceed the allowed limits" });
+        return;
+      }
+      Object.assign(
+        normalized,
+        Object.fromEntries(arrays.map((field) => [field, listing[field]])),
+      );
+      const { data, error } = await req.client!.rpc(
+        "update_excel_verification_listing",
+        {
+          p_batch_id: batchId,
+          p_venue_id: venueId,
+          p_listing: normalized,
+        },
+      );
+      if (error) throw error;
+      res.json({ listing: data });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 adminRouter.post(
   "/properties/import",
   requireAuth,
@@ -1011,33 +1109,6 @@ adminRouter.post(
         return;
       }
 
-      const [
-        categoriesResult,
-        subcategoriesResult,
-        locationsResult,
-        amenitiesResult,
-        purposesResult,
-      ] = await Promise.all([
-        req.client!.from("venue_categories").select("id, slug, kind"),
-        req.client!.from("venue_subcategories").select("category_id, name"),
-        req.client!.from("venue_locations").select("id, kind, name, state_id"),
-        req.client!.from("venue_amenities").select("name"),
-        req.client!.from("venue_purposes").select("name"),
-      ]);
-      for (const result of [
-        categoriesResult,
-        subcategoriesResult,
-        locationsResult,
-        amenitiesResult,
-        purposesResult,
-      ]) {
-        if (result.error) throw result.error;
-      }
-      const categories = categoriesResult.data ?? [];
-      const subcategories = subcategoriesResult.data ?? [];
-      const locations = locationsResult.data ?? [];
-      const amenities = amenitiesResult.data ?? [];
-      const purposes = purposesResult.data ?? [];
       const { data: batchId, error: batchError } = await req.client!.rpc(
         "create_excel_import_batch",
         {
@@ -1090,124 +1161,31 @@ adminRouter.post(
                 return;
               }
 
-              const filmOnly =
-                row.suitable_for.includes("Film Shooting Locations") &&
-                !row.suitable_for.includes("Venue Bookings");
-              const category = categories.find(
-                (item) =>
-                  item.slug === row.category &&
-                  item.kind === (filmOnly ? "film" : "venue"),
-              );
-              const filmCategory = row.film_category
-                ? categories.find(
-                    (item) =>
-                      item.slug === row.film_category && item.kind === "film",
-                  )
-                : undefined;
-              const state = locations.find(
-                (item) =>
-                  item.kind === "state" && sameName(item.name, row.state),
-              );
-              const city = locations.find(
-                (item) =>
-                  item.kind === "city" &&
-                  item.state_id === state?.id &&
-                  sameName(item.name, row.city),
-              );
-              let referenceError: string | undefined;
-              if (!category) {
-                referenceError =
-                  "Category does not match the selected listing purpose";
-              } else if (
-                row.suitable_for.includes("Film Shooting Locations") &&
-                !filmCategory
-              ) {
-                referenceError =
-                  "A valid film category is required for film listings";
-              } else if (
-                row.subcategory.some(
-                  (name) =>
-                    !subcategories.some(
-                      (item) =>
-                        item.category_id === category.id &&
-                        sameName(item.name, name),
-                    ),
-                )
-              ) {
-                referenceError =
-                  "A subcategory does not belong to the selected category";
-              } else if (
-                row.film_subcategory?.some(
-                  (name) =>
-                    !filmCategory ||
-                    !subcategories.some(
-                      (item) =>
-                        item.category_id === filmCategory.id &&
-                        sameName(item.name, name),
-                    ),
-                )
-              ) {
-                referenceError =
-                  "A film subcategory does not belong to the selected film category";
-              } else if (!state || !city) {
-                referenceError =
-                  "City and state must match the current location list";
-              } else if (
-                row.amenities.some(
-                  (name) =>
-                    !amenities.some((item) => sameName(item.name, name)),
-                )
-              ) {
-                referenceError =
-                  "An amenity does not match the current amenity list";
-              } else if (
-                row.booking_purposes.some(
-                  (name) => !purposes.some((item) => sameName(item.name, name)),
-                )
-              ) {
-                referenceError =
-                  "A booking purpose does not match the current purpose list";
-              } else if (
-                row.booking_restrictions.some(
-                  (name) =>
-                    !BOOKING_RESTRICTIONS.some((item) => sameName(item, name)),
-                )
-              ) {
-                referenceError = "A booking restriction is not supported";
-              }
-              if (referenceError) {
-                results[index] = {
-                  row: index + 2,
-                  success: false,
-                  error: referenceError,
-                };
-                return;
-              }
-
               const suffix = randomUUID().replace(/-/g, "").slice(0, 10);
+              const venueName = row.name?.trim() || "Details pending";
               const payload = {
-                name: row.name.trim(),
-                slug: `${slugify(row.name)}-${suffix}`,
-                category: row.category.trim(),
-                subcategory: row.subcategory.map((item) => item.trim()),
-                film_category: row.film_category?.trim() || null,
+                name: venueName,
+                slug: `${slugify(venueName)}-${suffix}`,
+                category: row.category?.trim() || "",
+                subcategory: (row.subcategory ?? []).map((item) => item.trim()),
                 film_subcategory: (row.film_subcategory ?? []).map((item) =>
                   item.trim(),
                 ),
-                city: row.city.trim(),
-                state: row.state.trim(),
-                area: row.area?.trim() || null,
-                pincode: row.pincode?.trim() || null,
-                address: row.address.trim(),
-                description: row.description?.trim() || null,
-                gst_number: row.gst_number?.trim() || null,
-                amenities: row.amenities.map((item) => item.trim()),
-                suitable_for: row.suitable_for,
-                booking_purposes: row.booking_purposes.map((item) =>
+                city: row.city?.trim() || "",
+                state: row.state?.trim() || "",
+                area: row.area?.trim() || "",
+                pincode: row.pincode?.trim() || "",
+                address: row.address?.trim() || "",
+                description: row.description?.trim() || "",
+                gst_number: row.gst_number?.trim() || "",
+                film_category: row.film_category?.trim() || "",
+                amenities: (row.amenities ?? []).map((item) => item.trim()),
+                suitable_for: row.suitable_for ?? [],
+                booking_purposes: (row.booking_purposes ?? []).map((item) =>
                   item.trim(),
                 ),
-                booking_restrictions: row.booking_restrictions.map((item) =>
-                  item.trim(),
+                booking_restrictions: (row.booking_restrictions ?? []).map(
+                  (item) => item.trim(),
                 ),
                 photos: [],
               };
@@ -1245,13 +1223,19 @@ adminRouter.post(
                   property_code: venue.property_code,
                 };
               } catch (error) {
+                const errorMessage =
+                  error instanceof Error
+                    ? error.message
+                    : typeof error === "object" &&
+                        error !== null &&
+                        "message" in error &&
+                        typeof error.message === "string"
+                      ? error.message
+                      : "Could not create venue";
                 results[index] = {
                   row: index + 2,
                   success: false,
-                  error:
-                    error instanceof Error
-                      ? error.message
-                      : "Could not create venue",
+                  error: errorMessage,
                 };
               }
             }),

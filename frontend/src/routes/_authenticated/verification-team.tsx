@@ -9,8 +9,10 @@ import {
   getExcelVerificationBatches,
   revokeExcelBatchVerifier,
   updateExcelVerificationContact,
+  updateExcelVerificationListing,
   type ExcelVerificationBatch,
   type ExcelVerificationContactEdit,
+  type ExcelVerificationListingDetails,
   type ExcelVerificationProperty,
 } from "@/lib/api";
 import { useRoles } from "@/hooks/useAuth";
@@ -23,6 +25,62 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+
+type ListingTextField = keyof Pick<
+  ExcelVerificationListingDetails,
+  | "name"
+  | "category"
+  | "film_category"
+  | "city"
+  | "state"
+  | "area"
+  | "pincode"
+  | "address"
+  | "gst_number"
+  | "description"
+>;
+type ListingArrayField = keyof Pick<
+  ExcelVerificationListingDetails,
+  | "subcategory"
+  | "film_subcategory"
+  | "amenities"
+  | "suitable_for"
+  | "booking_purposes"
+  | "booking_restrictions"
+>;
+
+const LISTING_TEXT_FIELDS: Array<{ key: ListingTextField; label: string; multiline?: boolean }> = [
+  { key: "name", label: "Venue name" },
+  { key: "category", label: "Category slug" },
+  { key: "film_category", label: "Film category slug" },
+  { key: "city", label: "City" },
+  { key: "state", label: "State" },
+  { key: "area", label: "Area" },
+  { key: "pincode", label: "PIN code" },
+  { key: "address", label: "Address", multiline: true },
+  { key: "gst_number", label: "GST number" },
+  { key: "description", label: "Description", multiline: true },
+];
+
+const LISTING_ARRAY_FIELDS: Array<{ key: ListingArrayField; label: string }> = [
+  { key: "suitable_for", label: "Listing purposes" },
+  { key: "subcategory", label: "Venue subcategories" },
+  { key: "film_subcategory", label: "Film subcategories" },
+  { key: "amenities", label: "Amenities" },
+  { key: "booking_purposes", label: "Booking purposes" },
+  { key: "booking_restrictions", label: "Booking restrictions" },
+];
+
+function splitListInput(value: string) {
+  return [
+    ...new Set(
+      value
+        .split(/[,;\n]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
 export const Route = createFileRoute("/_authenticated/verification-team")({
   head: () => ({
@@ -49,6 +107,8 @@ function VerificationTeamPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [editingProperty, setEditingProperty] = useState<ExcelVerificationProperty | null>(null);
+  const [editingListing, setEditingListing] = useState<ExcelVerificationProperty | null>(null);
+  const [listingDraft, setListingDraft] = useState<ExcelVerificationListingDetails | null>(null);
   const [contactName, setContactName] = useState("");
   const [contactMobile, setContactMobile] = useState("");
   const [contactEmail, setContactEmail] = useState("");
@@ -108,6 +168,12 @@ function VerificationTeamPage() {
   }, [selectedBatchId, loadBatchDetails]);
 
   const selectedBatch = batches.find((batch) => batch.id === selectedBatchId) ?? null;
+  const canEditBatchListings = Boolean(
+    isAdmin ||
+    (isExcelVerifier &&
+      selectedBatch &&
+      ["pending_approval", "approved"].includes(selectedBatch.status)),
+  );
   const filteredProperties = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return properties;
@@ -251,6 +317,56 @@ function VerificationTeamPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const openListingEditor = (property: ExcelVerificationProperty) => {
+    setEditingListing(property);
+    setListingDraft({
+      name: property.venue_name === "Details pending" ? "" : property.venue_name,
+      category: property.category,
+      subcategory: property.subcategory,
+      film_category: property.film_category,
+      film_subcategory: property.film_subcategory,
+      city: property.city,
+      state: property.state,
+      area: property.area,
+      pincode: property.pincode,
+      address: property.address,
+      gst_number: property.gst_number,
+      description: property.description,
+      amenities: property.amenities,
+      suitable_for: property.suitable_for,
+      booking_purposes: property.booking_purposes,
+      booking_restrictions: property.booking_restrictions,
+    });
+  };
+
+  const saveListing = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingListing || !listingDraft || !selectedBatch || saving) return;
+    setSaving(true);
+    try {
+      await updateExcelVerificationListing(selectedBatch.id, editingListing.venue_id, listingDraft);
+      toast.success(`Listing details saved for ${editingListing.property_code}`);
+      setEditingListing(null);
+      setListingDraft(null);
+      await loadBatchDetails(selectedBatch.id);
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : "Could not update listing details",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const setListingText = (field: ListingTextField, value: string) => {
+    setListingDraft((current) => (current ? { ...current, [field]: value } : current));
+  };
+  const setListingArray = (field: ListingArrayField, value: string) => {
+    setListingDraft((current) =>
+      current ? { ...current, [field]: splitListInput(value) } : current,
+    );
   };
 
   if (!rolesLoaded) {
@@ -521,20 +637,24 @@ function VerificationTeamPage() {
                             </td>
                             <td className="capitalize">{property.status}</td>
                             <td className="text-right">
-                              <button
-                                type="button"
-                                disabled={
-                                  !isAdmin &&
-                                  (!isExcelVerifier ||
-                                    !["pending_approval", "approved"].includes(
-                                      selectedBatch.status,
-                                    ))
-                                }
-                                onClick={() => openContactEditor(property)}
-                                className="whitespace-nowrap font-bold text-navy underline disabled:opacity-50"
-                              >
-                                Edit contact
-                              </button>
+                              <div className="flex flex-col items-end gap-1">
+                                <button
+                                  type="button"
+                                  disabled={!canEditBatchListings}
+                                  onClick={() => openListingEditor(property)}
+                                  className="whitespace-nowrap font-bold text-navy underline disabled:opacity-50"
+                                >
+                                  Edit listing
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!canEditBatchListings}
+                                  onClick={() => openContactEditor(property)}
+                                  className="whitespace-nowrap text-xs font-bold text-navy underline disabled:opacity-50"
+                                >
+                                  Edit contact
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -706,6 +826,89 @@ function VerificationTeamPage() {
                   className="rounded-md bg-gold px-4 py-2 text-sm font-extrabold text-gold-foreground disabled:opacity-50"
                 >
                   {saving ? "Saving…" : "Save contact"}
+                </button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+      {editingListing && listingDraft && selectedBatch && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !saving) {
+              setEditingListing(null);
+              setListingDraft(null);
+            }
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>Edit listing details</DialogTitle>
+              <DialogDescription>
+                {editingListing.property_code} · {editingListing.venue_name || "Details pending"}.
+                Updates are saved to the listing immediately, including when it is public. Photos
+                are managed separately. Use a category slug from the Reference Data sheet and
+                comma-separated list values; empty fields are allowed.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(event) => void saveListing(event)} className="grid gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                {LISTING_TEXT_FIELDS.map(({ key, label, multiline }) => (
+                  <label
+                    key={key}
+                    className={`grid gap-1 text-sm font-bold text-navy ${multiline ? "sm:col-span-2" : ""}`}
+                  >
+                    {label}
+                    {multiline ? (
+                      <textarea
+                        rows={key === "description" ? 5 : 3}
+                        value={listingDraft[key]}
+                        onChange={(event) => setListingText(key, event.target.value)}
+                        disabled={saving}
+                        className="rounded-md border border-border bg-background px-3 py-2 font-normal"
+                      />
+                    ) : (
+                      <input
+                        value={listingDraft[key]}
+                        onChange={(event) => setListingText(key, event.target.value)}
+                        disabled={saving}
+                        className="rounded-md border border-border bg-background px-3 py-2 font-normal"
+                      />
+                    )}
+                  </label>
+                ))}
+                {LISTING_ARRAY_FIELDS.map(({ key, label }) => (
+                  <label key={key} className="grid gap-1 text-sm font-bold text-navy">
+                    {label}
+                    <textarea
+                      rows={2}
+                      value={listingDraft[key].join(", ")}
+                      onChange={(event) => setListingArray(key, event.target.value)}
+                      disabled={saving}
+                      className="rounded-md border border-border bg-background px-3 py-2 font-normal"
+                    />
+                  </label>
+                ))}
+              </div>
+              <DialogFooter>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingListing(null);
+                    setListingDraft(null);
+                  }}
+                  disabled={saving}
+                  className="rounded-md border border-border px-4 py-2 text-sm font-bold text-navy disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-gold px-4 py-2 text-sm font-extrabold text-gold-foreground disabled:opacity-50"
+                >
+                  {saving ? "Saving…" : "Save listing"}
                 </button>
               </DialogFooter>
             </form>
