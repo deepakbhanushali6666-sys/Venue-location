@@ -14,6 +14,7 @@ import {
   type PropertyLead,
 } from "@/lib/api";
 import { formatBudget } from "@/lib/utils";
+import { normalizePropertyDescription } from "@/lib/property-description";
 
 export const Route = createFileRoute("/_authenticated/lead-page")({
   head: () => ({
@@ -337,7 +338,7 @@ function LeadPage() {
 
                     {property.description && (
                       <p className="mt-4 whitespace-pre-line text-sm text-muted-foreground">
-                        {property.description}
+                        {normalizePropertyDescription(property.description)}
                       </p>
                     )}
 

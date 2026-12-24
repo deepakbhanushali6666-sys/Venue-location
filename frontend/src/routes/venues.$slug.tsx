@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/carousel";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { getVenueBySlug } from "@/lib/api";
+import { normalizePropertyDescription } from "@/lib/property-description";
 import { rowToVenue, type VenueRow } from "@/lib/venue-mapping";
 
 export const Route = createFileRoute("/venues/$slug")({
@@ -229,7 +230,7 @@ export function PublicVenueDetail({
                 </span>
               </div>
               <p className="mt-4 text-[15px] leading-relaxed text-foreground/85">
-                {venue.description}
+                {normalizePropertyDescription(venue.description)}
               </p>
 
               <h2 className="section-title mt-8 text-base text-navy">Amenities</h2>
