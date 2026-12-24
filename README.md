@@ -106,8 +106,9 @@ access. It updates the approval checks to delete pending duplicate copies from
 the current upload using normalized name/city/state/address matches, keep
 existing listings (or the oldest copy within the batch), and approve the
 remaining unique properties. Duplicate upload rows, their import records,
-contacts, and verification contact edits are removed; the batch retains its
-original uploaded-row total and reports the number of unique properties kept.
+contacts, verification contact edits, and venue audit entries are removed; the
+batch retains its original uploaded-row total and reports the number of unique
+properties kept.
 The script also schedules daily cleanup of `processing` or `incomplete` batches
 older than seven days. Successfully imported properties and import records are
 retained with their expired batch link cleared; other verification edit history

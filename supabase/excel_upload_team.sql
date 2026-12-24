@@ -482,6 +482,10 @@ begin
 
   v_duplicate_count := coalesce(array_length(v_duplicate_venue_ids, 1), 0);
   if v_duplicate_count > 0 then
+    delete from public.audit_log
+    where entity_type = 'venue'
+      and entity_id = any(v_duplicate_venue_ids);
+
     delete from public.excel_verification_contact_edits
     where venue_id = any(v_duplicate_venue_ids);
 

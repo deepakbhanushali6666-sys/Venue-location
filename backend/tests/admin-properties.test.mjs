@@ -1211,6 +1211,7 @@ test("Excel upload team SQL limits access and records every imported venue", asy
   assert.match(approvalFunction, /'pending', 'approved'/i);
   assert.match(approvalFunction, /duplicate_venue_ids as/i);
   assert.match(approvalFunction, /address_key/i);
+  assert.match(approvalFunction, /delete from public\.audit_log/i);
   assert.match(approvalFunction, /delete from public\.excel_verification_contact_edits/i);
   assert.match(approvalFunction, /delete from public\.excel_venue_imports/i);
   assert.match(approvalFunction, /delete from public\.venues/i);
