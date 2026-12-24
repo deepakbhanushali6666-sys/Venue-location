@@ -512,6 +512,28 @@ adminRouter.get(
         if (page.length < ADMIN_PROPERTY_PAGE_SIZE) break;
       }
 
+      properties.sort((left, right) => {
+        const leftSequence = Number(/^VL-(\d+)$/i.exec(left.property_code)?.[1]);
+        const rightSequence = Number(
+          /^VL-(\d+)$/i.exec(right.property_code)?.[1],
+        );
+        const leftHasSequence = Number.isSafeInteger(leftSequence);
+        const rightHasSequence = Number.isSafeInteger(rightSequence);
+
+        if (leftHasSequence && rightHasSequence) {
+          if (leftSequence !== rightSequence) return leftSequence - rightSequence;
+        } else if (leftHasSequence) {
+          return -1;
+        } else if (rightHasSequence) {
+          return 1;
+        }
+
+        return (
+          left.property_code.localeCompare(right.property_code) ||
+          left.id.localeCompare(right.id)
+        );
+      });
+
       const ownerIds = [
         ...new Set(properties.map((property) => property.owner_id)),
       ];

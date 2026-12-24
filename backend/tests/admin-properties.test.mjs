@@ -242,7 +242,7 @@ test("Excel upload membership cannot be granted to a broader Team-role account",
   assert.match(result.body.error, /existing Team role/);
 });
 
-test("property codes use owner contacts saved on each property", async () => {
+test("property codes sort numerically and use owner contacts saved per property", async () => {
   const calls = [];
   const req = {
     client: {
@@ -273,17 +273,17 @@ test("property codes use owner contacts saved on each property", async () => {
                     {
                       id: "venue-1",
                       owner_id: "same-owner",
-                      property_code: "001",
+                      property_code: "VL-512",
                     },
                     {
                       id: "venue-2",
                       owner_id: "same-owner",
-                      property_code: "002",
+                      property_code: "VL-506",
                     },
                     {
                       id: "venue-3",
                       owner_id: "same-owner",
-                      property_code: "003",
+                      property_code: "VL-510",
                     },
                   ]
                 : table === "profiles"
@@ -327,9 +327,9 @@ test("property codes use owner contacts saved on each property", async () => {
       property.owner_email,
     ]),
     [
-      ["001", "Mohit Pandey", "9000000001", "one@example.test"],
-      ["002", "Mohit Office", "9000000002", "two@example.test"],
-      ["003", "Profile Owner", "9111111111", "profile@example.test"],
+      ["VL-506", "Mohit Office", "9000000002", "two@example.test"],
+      ["VL-510", "Profile Owner", "9111111111", "profile@example.test"],
+      ["VL-512", "Mohit Pandey", "9000000001", "one@example.test"],
     ],
   );
   assert.equal(calls[2].table, "venue_owner_contacts");
