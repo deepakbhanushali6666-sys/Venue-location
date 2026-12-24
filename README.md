@@ -42,6 +42,14 @@ and email against that property (not on the public venue record); these contact
 fields may be blank and can be completed later. The Property Codes page shows
 the saved values for each code, falling back to the account profile only for
 older listings that predate this change.
+
+After `migration.sql`, run
+[`supabase/lead_contact_access.sql`](supabase/lead_contact_access.sql) on fresh
+and existing databases before deploying owner dashboards that load leads. The
+`/api/leads` endpoint uses its `lead_contacts` function to return masked or
+authorized contact details; without this function, requests returning leads
+fail.
+
 Admins can update a property's contact details from **Property Codes** without
 changing the associated owner's account or login information. Run the latest
 `verified_listing_payment.sql` on existing databases before deploying this
