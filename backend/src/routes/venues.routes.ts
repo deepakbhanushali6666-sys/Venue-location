@@ -37,6 +37,22 @@ venuesRouter.get("/", async (req, res, next) => {
   }
 });
 
+// Public: approved featured venues for the homepage.
+venuesRouter.get("/featured", async (_req, res, next) => {
+  try {
+    const { data, error } = await supabasePublic
+      .from("venues")
+      .select("*")
+      .eq("status", "approved")
+      .eq("featured", true)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    res.json({ venues: data });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Auth: venues owned by the current user (dashboard).
 venuesRouter.get("/mine", requireAuth, async (req: AuthedRequest, res, next) => {
   try {

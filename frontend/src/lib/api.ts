@@ -89,6 +89,8 @@ export const listVenues = (filters?: { category?: string; city?: string; search?
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return get<{ venues: Record<string, unknown>[] }>(`/venues${suffix}`);
 };
+export const listFeaturedVenues = () =>
+  get<{ venues: Record<string, unknown>[] }>("/venues/featured");
 export const getVenueBySlug = (slug: string) =>
   get<{ venue: Record<string, unknown> }>(`/venues/${slug}`);
 export const listMyVenues = () => get<{ venues: Record<string, unknown>[] }>("/venues/mine");

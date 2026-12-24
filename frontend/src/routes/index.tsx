@@ -28,7 +28,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { CONTACT, categories, testimonials, venues, type Venue } from "@/data/venues";
-import { listVenues } from "@/lib/api";
+import { listFeaturedVenues } from "@/lib/api";
 import { rowToVenue, type VenueRow } from "@/lib/venue-mapping";
 
 export const Route = createFileRoute("/")({
@@ -85,7 +85,7 @@ function Home() {
 
   useEffect(() => {
     let cancelled = false;
-    listVenues()
+    listFeaturedVenues()
       .then(({ venues: rows }) => {
         if (!cancelled) setLiveVenues((rows as unknown as VenueRow[]).map(rowToVenue));
       })
