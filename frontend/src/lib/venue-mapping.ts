@@ -54,6 +54,7 @@ export function rowToVenue(row: VenueRow): Venue {
     amenities: row.amenities,
     description: row.description,
     images: row.photos.length > 0 ? row.photos : [fallbackImage],
+    hasPhotos: row.photos.length > 0,
     videoId: extractYouTubeId(row.video_url),
     mapQuery: row.map_query || `${row.area} ${row.city}`,
     ...(row.subcategory?.length ? { subcategory: row.subcategory } : {}),

@@ -191,10 +191,14 @@ function VenuesPage() {
     })
     .sort((a, b) => {
       if (a.featured !== b.featured) return Number(b.featured) - Number(a.featured);
-      if (!a.featured) return 0;
-      const aOrder = a.featuredOrder || Number.MAX_SAFE_INTEGER;
-      const bOrder = b.featuredOrder || Number.MAX_SAFE_INTEGER;
-      return aOrder - bOrder;
+      if (a.featured) {
+        const aOrder = a.featuredOrder || Number.MAX_SAFE_INTEGER;
+        const bOrder = b.featuredOrder || Number.MAX_SAFE_INTEGER;
+        return aOrder - bOrder;
+      }
+      const aHasPhotos = a.hasPhotos ?? a.images.length > 0;
+      const bHasPhotos = b.hasPhotos ?? b.images.length > 0;
+      return Number(bHasPhotos) - Number(aHasPhotos);
     });
 
   const select =

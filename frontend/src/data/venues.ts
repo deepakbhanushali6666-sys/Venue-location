@@ -231,6 +231,7 @@ export type Venue = {
   amenities: string[];
   description: string;
   images: string[];
+  hasPhotos?: boolean;
   videoId: string;
   mapQuery: string;
 };
