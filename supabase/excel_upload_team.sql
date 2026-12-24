@@ -122,7 +122,7 @@ create index if not exists idx_excel_verification_assignment_events_batch
 
 create table if not exists public.excel_verification_contact_edits (
   id uuid primary key default gen_random_uuid(),
-  batch_id uuid not null references public.excel_venue_import_batches(id),
+  batch_id uuid references public.excel_venue_import_batches(id) on delete set null,
   venue_id uuid references public.venues(id) on delete set null,
   property_code text not null default '',
   venue_name text not null default '',
@@ -141,6 +141,16 @@ create table if not exists public.excel_verification_contact_edits (
   new_contact_email text,
   created_at timestamptz not null default now()
 );
+
+alter table public.excel_verification_contact_edits
+  alter column batch_id drop not null;
+alter table public.excel_verification_contact_edits
+  drop constraint if exists excel_verification_contact_edits_batch_id_fkey;
+alter table public.excel_verification_contact_edits
+  add constraint excel_verification_contact_edits_batch_id_fkey
+  foreign key (batch_id)
+  references public.excel_venue_import_batches(id)
+  on delete set null;
 
 create index if not exists idx_excel_verification_contact_edits_batch
   on public.excel_verification_contact_edits(batch_id, created_at desc);
@@ -353,7 +363,7 @@ as $$
 declare
   v_batch public.excel_venue_import_batches;
   v_venue_count integer;
-  v_pending_count integer;
+  v_invalid_status_count integer;
 begin
   select * into v_batch
   from public.excel_venue_import_batches
@@ -369,14 +379,20 @@ begin
   end if;
 
   select count(*)::integer,
-         count(*) filter (where venue.status = 'pending')::integer
-  into v_venue_count, v_pending_count
+         count(*) filter (
+           where venue.status not in ('pending', 'approved')
+         )::integer
+  into v_venue_count, v_invalid_status_count
   from public.excel_venue_imports imported
   join public.venues venue on venue.id = imported.venue_id
   where imported.batch_id = p_batch_id;
 
-  if v_venue_count <> v_batch.total_rows or v_pending_count <> v_batch.total_rows then
-    raise exception 'Every property in the batch must still exist and be pending'
+  if v_venue_count <> v_batch.total_rows then
+    raise exception 'Every property in the batch must still exist'
+      using errcode = '22023';
+  end if;
+  if v_invalid_status_count > 0 then
+    raise exception 'Every property in the batch must be pending or already approved'
       using errcode = '22023';
   end if;
 
@@ -1149,3 +1165,36 @@ $$;
 
 revoke all on function public.get_excel_upload_activity(integer) from public, anon;
 grant execute on function public.get_excel_upload_activity(integer) to authenticated;
+
+create or replace function public.cleanup_expired_incomplete_excel_batches()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_deleted_count integer;
+begin
+  delete from public.excel_venue_import_batches batch
+  where batch.status in ('processing', 'incomplete')
+    and coalesce(batch.finalized_at, batch.created_at) < now() - interval '7 days';
+
+  get diagnostics v_deleted_count = row_count;
+  return v_deleted_count;
+end;
+$$;
+
+revoke all on function public.cleanup_expired_incomplete_excel_batches()
+  from public, anon, authenticated;
+
+create extension if not exists pg_cron;
+
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'cleanup-expired-incomplete-excel-batches';
+
+select cron.schedule(
+  'cleanup-expired-incomplete-excel-batches',
+  '15 3 * * *',
+  'select public.cleanup_expired_incomplete_excel_batches();'
+);

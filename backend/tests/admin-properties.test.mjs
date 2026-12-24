@@ -14,6 +14,12 @@ const updateOwnerContact = adminRouter.stack
 const importProperties = adminRouter.stack
   .find((layer) => layer.route?.path === "/properties/import")
   .route.stack.at(-1).handle;
+const approveVerificationBatch = adminRouter.stack
+  .find(
+    (layer) =>
+      layer.route?.path === "/verification-team/batches/:batchId/approve",
+  )
+  .route.stack.at(-1).handle;
 const updateVerificationListing = adminRouter.stack
   .find(
     (layer) =>
@@ -51,6 +57,33 @@ async function invoke(req, handler = listProperties) {
   );
   return result;
 }
+
+test("batch approval reports invalid venue states as a conflict", async () => {
+  const result = await invoke(
+    {
+      params: { batchId: "00000000-0000-4000-8000-000000000001" },
+      client: {
+        async rpc() {
+          return {
+            data: null,
+            error: {
+              code: "22023",
+              message:
+                "Every property in the batch must be pending or already approved",
+            },
+          };
+        },
+      },
+    },
+    approveVerificationBatch,
+  );
+
+  assert.equal(result.status, 409);
+  assert.equal(
+    result.body.error,
+    "Every property in the batch must be pending or already approved",
+  );
+});
 
 async function invokeMiddleware(req, middleware) {
   const result = { status: 200 };
@@ -1172,6 +1205,24 @@ test("Excel upload team SQL limits access and records every imported venue", asy
     sql,
     /create or replace function public\.approve_excel_import_batch/i,
   );
+  const approvalFunction = sql
+    .split("create or replace function public.approve_excel_import_batch")[1]
+    .split("$$;")[0];
+  assert.match(approvalFunction, /'pending', 'approved'/i);
+  assert.match(
+    sql,
+    /create or replace function public\.cleanup_expired_incomplete_excel_batches/i,
+  );
+  const cleanupFunction = sql
+    .split("create or replace function public.cleanup_expired_incomplete_excel_batches")[1]
+    .split("$$;")[0];
+  assert.match(cleanupFunction, /status in \('processing', 'incomplete'\)/i);
+  assert.match(cleanupFunction, /interval '7 days'/i);
+  assert.doesNotMatch(cleanupFunction, /delete from public\.venues/i);
+  assert.match(
+    sql,
+    /cron\.schedule\([\s\S]*'15 3 \* \* \*'[\s\S]*cleanup_expired_incomplete_excel_batches/i,
+  );
   assert.match(
     sql,
     /create or replace function public\.assign_excel_batch_verifier/i,
@@ -1182,6 +1233,14 @@ test("Excel upload team SQL limits access and records every imported venue", asy
     /create or replace function public\.update_excel_verification_contact/i,
   );
   assert.match(sql, /excel_verification_contact_edits/i);
+  assert.match(
+    sql,
+    /alter table public\.excel_verification_contact_edits\s+alter column batch_id drop not null/i,
+  );
+  assert.match(
+    sql,
+    /foreign key \(batch_id\)\s+references public\.excel_venue_import_batches\(id\)\s+on delete set null/i,
+  );
   assert.match(
     sql,
     /property_code text not null default ''[\s\S]*venue_name text not null default ''/i,

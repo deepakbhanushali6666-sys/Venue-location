@@ -875,7 +875,27 @@ adminRouter.post(
           p_batch_id: req.params.batchId,
         },
       );
-      if (error) throw error;
+      if (error) {
+        if (error.code === "22023") {
+          res.status(409).json({ error: error.message });
+          return;
+        }
+        if (error.code === "42501") {
+          res.status(403).json({ error: error.message });
+          return;
+        }
+        if (
+          (error.code === "PGRST202" || error.code === "42883") &&
+          error.message.includes("approve_excel_import_batch")
+        ) {
+          res.status(503).json({
+            error:
+              "Batch approval is not installed yet. Run the updated supabase/excel_upload_team.sql script.",
+          });
+          return;
+        }
+        throw error;
+      }
       res.json({ batch: data });
     } catch (err) {
       next(err);
