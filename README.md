@@ -90,7 +90,7 @@ previously imported properties.
 
 The Excel upload team SQL also creates a batch for each workbook. After all rows
 import successfully, an admin can open **Admin Panel > Verification Team** and
-approve the entire batch in one action; approval changes every batch property
+approve the batch in one action; approval changes each retained unique property
 from pending to approved in one database transaction. A batch with failed or
 missing rows is marked incomplete and cannot be approved together. Admins can
 assign a completed batch to a verifier's existing account by email. Verifiers
@@ -102,12 +102,16 @@ separately. Admins can revoke or replace the assignment at any time.
 
 On databases where `excel_upload_team.sql` was already applied, re-run the
 updated script before deploying batch imports, approve-all, or verification
-access. It updates the approval checks, blocks batches with duplicate normalized
-name/city/state/address matches (including duplicates within the batch), and
-schedules daily cleanup of `processing` or `incomplete` batches older than
-seven days. Successfully imported properties and import records are retained
-with their expired batch link cleared; verification edit history is retained
-without that batch link.
+access. It updates the approval checks to delete pending duplicate copies from
+the current upload using normalized name/city/state/address matches, keep
+existing listings (or the oldest copy within the batch), and approve the
+remaining unique properties. Duplicate upload rows, their import records,
+contacts, and verification contact edits are removed; the batch retains its
+original uploaded-row total and reports the number of unique properties kept.
+The script also schedules daily cleanup of `processing` or `incomplete` batches
+older than seven days. Successfully imported properties and import records are
+retained with their expired batch link cleared; other verification edit history
+is retained without that batch link.
 The cleanup uses Supabase's `pg_cron` extension.
 
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts

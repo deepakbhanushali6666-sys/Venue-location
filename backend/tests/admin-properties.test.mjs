@@ -1209,9 +1209,14 @@ test("Excel upload team SQL limits access and records every imported venue", asy
     .split("create or replace function public.approve_excel_import_batch")[1]
     .split("$$;")[0];
   assert.match(approvalFunction, /'pending', 'approved'/i);
-  assert.match(approvalFunction, /duplicate_pairs as/i);
+  assert.match(approvalFunction, /duplicate_venue_ids as/i);
   assert.match(approvalFunction, /address_key/i);
-  assert.match(approvalFunction, /Possible duplicate properties found/i);
+  assert.match(approvalFunction, /delete from public\.excel_verification_contact_edits/i);
+  assert.match(approvalFunction, /delete from public\.excel_venue_imports/i);
+  assert.match(approvalFunction, /delete from public\.venues/i);
+  assert.match(approvalFunction, /earlier\.created_at, earlier\.property_code/i);
+  assert.match(approvalFunction, /imported_rows = v_remaining_count/i);
+  assert.doesNotMatch(approvalFunction, /approval blocked/i);
   assert.match(
     sql,
     /create or replace function public\.cleanup_expired_incomplete_excel_batches/i,

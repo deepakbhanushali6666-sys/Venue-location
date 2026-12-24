@@ -364,8 +364,12 @@ declare
   v_batch public.excel_venue_import_batches;
   v_venue_count integer;
   v_invalid_status_count integer;
-  v_duplicate_pairs text;
+  v_duplicate_venue_ids uuid[] := '{}'::uuid[];
+  v_duplicate_count integer := 0;
+  v_remaining_count integer := 0;
 begin
+  perform pg_advisory_xact_lock(hashtext('excel-import-batch-approval-duplicates'), 0);
+
   select * into v_batch
   from public.excel_venue_import_batches
   where id = p_batch_id
@@ -378,6 +382,12 @@ begin
      or v_batch.imported_rows <> v_batch.total_rows then
     raise exception 'Only a complete batch can be approved' using errcode = '22023';
   end if;
+
+  perform venue.id
+  from public.excel_venue_imports imported
+  join public.venues venue on venue.id = imported.venue_id
+  where imported.batch_id = p_batch_id
+  for update of venue;
 
   select count(*)::integer,
          count(*) filter (
@@ -401,6 +411,8 @@ begin
     select
       imported.venue_id,
       imported.property_code,
+      imported.created_at,
+      venue.status::text as status,
       lower(regexp_replace(
         btrim(coalesce(venue.name, '')), '[[:space:]]+', ' ', 'g'
       )) as name_key,
@@ -417,54 +429,72 @@ begin
     join public.venues venue on venue.id = imported.venue_id
     where imported.batch_id = p_batch_id
   ),
-  duplicate_pairs as (
-    select first_property.property_code as batch_code,
-           second_property.property_code as matched_code
-    from batch_venues first_property
-    join batch_venues second_property
-      on first_property.property_code < second_property.property_code
-     and first_property.name_key = second_property.name_key
-     and first_property.city_key = second_property.city_key
-     and first_property.state_key = second_property.state_key
-     and first_property.address_key = second_property.address_key
-
-    union
-
-    select batch_property.property_code as batch_code,
-           existing.property_code as matched_code
-    from batch_venues batch_property
-    join public.venues existing
-      on existing.id <> batch_property.venue_id
-     and lower(regexp_replace(
-       btrim(coalesce(existing.name, '')), '[[:space:]]+', ' ', 'g'
-     )) = batch_property.name_key
-     and lower(regexp_replace(
-       btrim(coalesce(existing.city, '')), '[[:space:]]+', ' ', 'g'
-     )) = batch_property.city_key
-     and lower(regexp_replace(
-       btrim(coalesce(existing.state, '')), '[[:space:]]+', ' ', 'g'
-     )) = batch_property.state_key
-     and lower(regexp_replace(
-       btrim(coalesce(existing.address, '')), '[[:space:]]+', ' ', 'g'
-     )) = batch_property.address_key
-    where not exists (
-      select 1
-      from public.excel_venue_imports batch_import
-      where batch_import.batch_id = p_batch_id
-        and batch_import.venue_id = existing.id
-    )
+  duplicate_venue_ids as (
+    select candidate.venue_id
+    from batch_venues candidate
+    where candidate.status = 'pending'
+      and (
+        exists (
+          select 1
+          from public.venues existing
+          where existing.id <> candidate.venue_id
+            and lower(regexp_replace(
+              btrim(coalesce(existing.name, '')), '[[:space:]]+', ' ', 'g'
+            )) = candidate.name_key
+            and lower(regexp_replace(
+              btrim(coalesce(existing.city, '')), '[[:space:]]+', ' ', 'g'
+            )) = candidate.city_key
+            and lower(regexp_replace(
+              btrim(coalesce(existing.state, '')), '[[:space:]]+', ' ', 'g'
+            )) = candidate.state_key
+            and lower(regexp_replace(
+              btrim(coalesce(existing.address, '')), '[[:space:]]+', ' ', 'g'
+            )) = candidate.address_key
+            and not exists (
+              select 1
+              from public.excel_venue_imports batch_import
+              where batch_import.batch_id = p_batch_id
+                and batch_import.venue_id = existing.id
+            )
+        )
+        or exists (
+          select 1
+          from batch_venues earlier
+          where earlier.venue_id <> candidate.venue_id
+            and earlier.name_key = candidate.name_key
+            and earlier.city_key = candidate.city_key
+            and earlier.state_key = candidate.state_key
+            and earlier.address_key = candidate.address_key
+            and (
+              earlier.status = 'approved'
+              or (
+                earlier.status = 'pending'
+                and (earlier.created_at, earlier.property_code, earlier.venue_id)
+                  < (candidate.created_at, candidate.property_code, candidate.venue_id)
+              )
+            )
+        )
+      )
   )
-  select string_agg(
-    format('%s matches %s', matched.batch_code, matched.matched_code),
-    '; ' order by matched.batch_code, matched.matched_code
-  )
-  into v_duplicate_pairs
-  from (select distinct batch_code, matched_code from duplicate_pairs) matched;
+  select coalesce(array_agg(venue_id), '{}'::uuid[])
+  into v_duplicate_venue_ids
+  from duplicate_venue_ids;
 
-  if v_duplicate_pairs is not null then
-    raise exception 'Possible duplicate properties found; approval blocked: %',
-      v_duplicate_pairs using errcode = '22023';
+  v_duplicate_count := coalesce(array_length(v_duplicate_venue_ids, 1), 0);
+  if v_duplicate_count > 0 then
+    delete from public.excel_verification_contact_edits
+    where venue_id = any(v_duplicate_venue_ids);
+
+    delete from public.excel_venue_imports
+    where batch_id = p_batch_id
+      and venue_id = any(v_duplicate_venue_ids);
+
+    delete from public.venues
+    where id = any(v_duplicate_venue_ids)
+      and status = 'pending';
   end if;
+
+  v_remaining_count := v_venue_count - v_duplicate_count;
 
   update public.venues venue
   set status = 'approved'
@@ -474,7 +504,10 @@ begin
     and venue.status = 'pending';
 
   update public.excel_venue_import_batches
-  set status = 'approved', approved_by = auth.uid(), approved_at = now()
+  set status = 'approved',
+      imported_rows = v_remaining_count,
+      approved_by = auth.uid(),
+      approved_at = now()
   where id = p_batch_id
   returning * into v_batch;
   return v_batch;

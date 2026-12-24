@@ -268,15 +268,23 @@ function VerificationTeamPage() {
     if (
       saving ||
       !window.confirm(
-        `Approve all ${batch.total_rows} properties uploaded by ${batch.uploader_name || batch.uploader_email}? This will make them publicly visible.`,
+        `Approve the unique properties from these ${batch.total_rows} uploaded rows by ${batch.uploader_name || batch.uploader_email}? Exact duplicates in this upload will be permanently deleted; existing listings will be kept.`,
       )
     ) {
       return;
     }
     setSaving(true);
     try {
-      await approveExcelVerificationBatch(batch.id);
-      toast.success(`${batch.total_rows} properties approved and made public`);
+      const response = await approveExcelVerificationBatch(batch.id);
+      const approvedCount = response.batch.imported_rows;
+      const duplicateCount = batch.imported_rows - approvedCount;
+      toast.success(
+        duplicateCount > 0
+          ? `${approvedCount} unique properties approved; ${duplicateCount} duplicate ${
+              duplicateCount === 1 ? "row" : "rows"
+            } removed from this upload`
+          : `${approvedCount} properties approved and made public`,
+      );
       await loadBatches();
       if (selectedBatchId === batch.id) await loadBatchDetails(batch.id);
     } catch (approvalError) {
@@ -463,8 +471,10 @@ function VerificationTeamPage() {
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {new Date(batch.created_at).toLocaleString()} · {batch.imported_rows}/
-                        {batch.total_rows} properties imported
+                        {new Date(batch.created_at).toLocaleString()} ·{" "}
+                        {batch.status === "approved"
+                          ? `${batch.imported_rows} unique properties approved from ${batch.total_rows} uploaded rows`
+                          : `${batch.imported_rows}/${batch.total_rows} properties imported`}
                       </p>
                     </button>
 
@@ -541,7 +551,7 @@ function VerificationTeamPage() {
                               onClick={() => void approveBatch(batch)}
                               className="rounded-md bg-gold px-3 py-1.5 text-xs font-extrabold text-gold-foreground disabled:opacity-50"
                             >
-                              Approve all {batch.total_rows} properties
+                              Approve unique properties ({batch.total_rows} uploaded)
                             </button>
                           )}
                           {batch.status === "incomplete" && (
