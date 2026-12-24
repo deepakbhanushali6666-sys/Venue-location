@@ -102,10 +102,12 @@ separately. Admins can revoke or replace the assignment at any time.
 
 On databases where `excel_upload_team.sql` was already applied, re-run the
 updated script before deploying batch imports, approve-all, or verification
-access. It updates the approval checks and schedules daily cleanup of
-`processing` or `incomplete` batches older than seven days. Successfully
-imported properties and import records are retained with their expired batch
-link cleared; verification edit history is retained without that batch link.
+access. It updates the approval checks, blocks batches with duplicate normalized
+name/city/state/address matches (including duplicates within the batch), and
+schedules daily cleanup of `processing` or `incomplete` batches older than
+seven days. Successfully imported properties and import records are retained
+with their expired batch link cleared; verification edit history is retained
+without that batch link.
 The cleanup uses Supabase's `pg_cron` extension.
 
 The dashboard lets an owner upgrade or renew their account plan. Basic accounts

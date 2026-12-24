@@ -364,6 +364,7 @@ declare
   v_batch public.excel_venue_import_batches;
   v_venue_count integer;
   v_invalid_status_count integer;
+  v_duplicate_pairs text;
 begin
   select * into v_batch
   from public.excel_venue_import_batches
@@ -394,6 +395,75 @@ begin
   if v_invalid_status_count > 0 then
     raise exception 'Every property in the batch must be pending or already approved'
       using errcode = '22023';
+  end if;
+
+  with batch_venues as (
+    select
+      imported.venue_id,
+      imported.property_code,
+      lower(regexp_replace(
+        btrim(coalesce(venue.name, '')), '[[:space:]]+', ' ', 'g'
+      )) as name_key,
+      lower(regexp_replace(
+        btrim(coalesce(venue.city, '')), '[[:space:]]+', ' ', 'g'
+      )) as city_key,
+      lower(regexp_replace(
+        btrim(coalesce(venue.state, '')), '[[:space:]]+', ' ', 'g'
+      )) as state_key,
+      lower(regexp_replace(
+        btrim(coalesce(venue.address, '')), '[[:space:]]+', ' ', 'g'
+      )) as address_key
+    from public.excel_venue_imports imported
+    join public.venues venue on venue.id = imported.venue_id
+    where imported.batch_id = p_batch_id
+  ),
+  duplicate_pairs as (
+    select first_property.property_code as batch_code,
+           second_property.property_code as matched_code
+    from batch_venues first_property
+    join batch_venues second_property
+      on first_property.property_code < second_property.property_code
+     and first_property.name_key = second_property.name_key
+     and first_property.city_key = second_property.city_key
+     and first_property.state_key = second_property.state_key
+     and first_property.address_key = second_property.address_key
+
+    union
+
+    select batch_property.property_code as batch_code,
+           existing.property_code as matched_code
+    from batch_venues batch_property
+    join public.venues existing
+      on existing.id <> batch_property.venue_id
+     and lower(regexp_replace(
+       btrim(coalesce(existing.name, '')), '[[:space:]]+', ' ', 'g'
+     )) = batch_property.name_key
+     and lower(regexp_replace(
+       btrim(coalesce(existing.city, '')), '[[:space:]]+', ' ', 'g'
+     )) = batch_property.city_key
+     and lower(regexp_replace(
+       btrim(coalesce(existing.state, '')), '[[:space:]]+', ' ', 'g'
+     )) = batch_property.state_key
+     and lower(regexp_replace(
+       btrim(coalesce(existing.address, '')), '[[:space:]]+', ' ', 'g'
+     )) = batch_property.address_key
+    where not exists (
+      select 1
+      from public.excel_venue_imports batch_import
+      where batch_import.batch_id = p_batch_id
+        and batch_import.venue_id = existing.id
+    )
+  )
+  select string_agg(
+    format('%s matches %s', matched.batch_code, matched.matched_code),
+    '; ' order by matched.batch_code, matched.matched_code
+  )
+  into v_duplicate_pairs
+  from (select distinct batch_code, matched_code from duplicate_pairs) matched;
+
+  if v_duplicate_pairs is not null then
+    raise exception 'Possible duplicate properties found; approval blocked: %',
+      v_duplicate_pairs using errcode = '22023';
   end if;
 
   update public.venues venue
