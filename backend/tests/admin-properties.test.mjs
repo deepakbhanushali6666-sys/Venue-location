@@ -258,6 +258,10 @@ test("property codes use owner contacts saved on each property", async () => {
             (call.orders ??= []).push(column);
             return this;
           },
+          range(start, end) {
+            call.range = [start, end];
+            return this;
+          },
           in(column, values) {
             call.filter = [column, values];
             return this;
@@ -330,6 +334,86 @@ test("property codes use owner contacts saved on each property", async () => {
   );
   assert.equal(calls[2].table, "venue_owner_contacts");
   assert.match(calls[2].columns, /contact_name/);
+});
+
+test("property codes paginate venue rows and batch owner/contact filters", async () => {
+  const properties = Array.from({ length: 1001 }, (_, index) => ({
+    id: `venue-${index}`,
+    owner_id: `owner-${index}`,
+    property_code: String(index),
+    name: `Property ${index}`,
+    city: "Pune",
+    state: "Maharashtra",
+    category: "venue",
+    suitable_for: ["Venue Bookings"],
+    status: "approved",
+  }));
+  const calls = [];
+  const req = {
+    client: {
+      from(table) {
+        const call = { table };
+        calls.push(call);
+        const query = {
+          select(columns) {
+            call.columns = columns;
+            return this;
+          },
+          order(column) {
+            (call.orders ??= []).push(column);
+            return this;
+          },
+          range(start, end) {
+            call.range = [start, end];
+            return this;
+          },
+          in(column, values) {
+            call.filter = [column, values];
+            return this;
+          },
+          then(resolve, reject) {
+            const data =
+              table === "venues"
+                ? properties.slice(call.range[0], call.range[1] + 1)
+                : table === "profiles"
+                  ? call.filter[1].map((id) => ({
+                      id,
+                      full_name: "Property Owner",
+                      mobile: null,
+                      email: null,
+                    }))
+                  : call.filter[1].map((venue_id) => ({
+                      venue_id,
+                      contact_name: null,
+                      contact_mobile: null,
+                      contact_email: null,
+                    }));
+            return Promise.resolve({ data, error: null }).then(resolve, reject);
+          },
+        };
+        return query;
+      },
+    },
+  };
+
+  const result = await invoke(req);
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.body.properties.length, 1001);
+  assert.deepEqual(
+    calls
+      .filter((call) => call.table === "venues")
+      .map((call) => call.range),
+    [
+      [0, 999],
+      [1000, 1999],
+    ],
+  );
+  assert.ok(
+    calls
+      .filter((call) => call.filter)
+      .every((call) => call.filter[1].length <= 100),
+  );
 });
 
 test("owner contact updates validate input and use the admin-only database function", async () => {

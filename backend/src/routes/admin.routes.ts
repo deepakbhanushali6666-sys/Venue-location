@@ -17,6 +17,8 @@ const UUID_PATTERN =
 const MAX_IMPORT_ROWS = 1000;
 const IMPORT_CONCURRENCY = 10;
 const IMPORT_PAGE_SIZE = 50;
+const ADMIN_PROPERTY_PAGE_SIZE = 1000;
+const ADMIN_PROPERTY_FILTER_BATCH_SIZE = 100;
 const LISTING_PURPOSES = ["Venue Bookings", "Film Shooting Locations"];
 type VenueImportRow = {
   owner_contact_name?: string;
@@ -494,15 +496,22 @@ adminRouter.get(
   requireAdmin,
   async (req: AuthedRequest, res, next) => {
     try {
-      const { data, error } = await req
-        .client!.from("venues")
-        .select(
-          "id, owner_id, property_code, name, city, state, category, suitable_for, status",
-        )
-        .order("created_at")
-        .order("id");
-      if (error) throw error;
-      const properties = data ?? [];
+      const properties = [];
+      for (let offset = 0; ; offset += ADMIN_PROPERTY_PAGE_SIZE) {
+        const { data, error } = await req
+          .client!.from("venues")
+          .select(
+            "id, owner_id, property_code, name, city, state, category, suitable_for, status",
+          )
+          .order("created_at")
+          .order("id")
+          .range(offset, offset + ADMIN_PROPERTY_PAGE_SIZE - 1);
+        if (error) throw error;
+        const page = data ?? [];
+        properties.push(...page);
+        if (page.length < ADMIN_PROPERTY_PAGE_SIZE) break;
+      }
+
       const ownerIds = [
         ...new Set(properties.map((property) => property.owner_id)),
       ];
@@ -511,29 +520,62 @@ adminRouter.get(
         return;
       }
 
-      const [
-        { data: profiles, error: profilesError },
-        { data: contacts, error: contactsError },
-      ] = await Promise.all([
-        req
-          .client!.from("profiles")
-          .select("id, full_name, mobile, email")
-          .in("id", ownerIds),
-        req
-          .client!.from("venue_owner_contacts")
-          .select("venue_id, contact_name, contact_mobile, contact_email")
-          .in(
-            "venue_id",
-            properties.map((property) => property.id),
-          ),
+      const profileQueries = [];
+      for (
+        let offset = 0;
+        offset < ownerIds.length;
+        offset += ADMIN_PROPERTY_FILTER_BATCH_SIZE
+      ) {
+        profileQueries.push(
+          req
+            .client!.from("profiles")
+            .select("id, full_name, mobile, email")
+            .in(
+              "id",
+              ownerIds.slice(
+                offset,
+                offset + ADMIN_PROPERTY_FILTER_BATCH_SIZE,
+              ),
+            ),
+        );
+      }
+
+      const propertyIds = properties.map((property) => property.id);
+      const contactQueries = [];
+      for (
+        let offset = 0;
+        offset < propertyIds.length;
+        offset += ADMIN_PROPERTY_FILTER_BATCH_SIZE
+      ) {
+        contactQueries.push(
+          req
+            .client!.from("venue_owner_contacts")
+            .select("venue_id, contact_name, contact_mobile, contact_email")
+            .in(
+              "venue_id",
+              propertyIds.slice(
+                offset,
+                offset + ADMIN_PROPERTY_FILTER_BATCH_SIZE,
+              ),
+            ),
+        );
+      }
+
+      const [profileResults, contactResults] = await Promise.all([
+        Promise.all(profileQueries),
+        Promise.all(contactQueries),
       ]);
+      const profilesError = profileResults.find((result) => result.error)?.error;
+      const contactsError = contactResults.find((result) => result.error)?.error;
       if (profilesError) throw profilesError;
       if (contactsError) throw contactsError;
+      const profiles = profileResults.flatMap((result) => result.data ?? []);
+      const contacts = contactResults.flatMap((result) => result.data ?? []);
       const owners = new Map(
-        (profiles ?? []).map((profile) => [profile.id, profile]),
+        profiles.map((profile) => [profile.id, profile]),
       );
       const ownerContacts = new Map(
-        (contacts ?? []).map((contact) => [contact.venue_id, contact]),
+        contacts.map((contact) => [contact.venue_id, contact]),
       );
 
       res.json({
