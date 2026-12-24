@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth, type AuthedRequest } from "../middleware/aut
 import { subscriptionPhotoLimit } from "../lib/subscriptions.js";
 
 export const venuesRouter = Router();
+const PUBLIC_VENUE_PAGE_SIZE = 1000;
 
 async function maxVenuePhotosForOwner(req: AuthedRequest, ownerId: string) {
   const { data: subscription, error } = await req.client!
@@ -18,20 +19,29 @@ async function maxVenuePhotosForOwner(req: AuthedRequest, ownerId: string) {
 // Public: approved venues only, with optional filters.
 venuesRouter.get("/", async (req, res, next) => {
   try {
-    let query = supabasePublic
-      .from("venues")
-      .select("*")
-      .eq("status", "approved")
-      .order("created_at", { ascending: false });
-
     const { category, city, search } = req.query;
-    if (typeof category === "string" && category) query = query.eq("category", category);
-    if (typeof city === "string" && city) query = query.eq("city", city);
-    if (typeof search === "string" && search) query = query.ilike("name", `%${search}%`);
+    const venues: unknown[] = [];
 
-    const { data, error } = await query;
-    if (error) throw error;
-    res.json({ venues: data });
+    for (let from = 0; ; from += PUBLIC_VENUE_PAGE_SIZE) {
+      let query = supabasePublic
+        .from("venues")
+        .select("*")
+        .eq("status", "approved")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true });
+
+      if (typeof category === "string" && category) query = query.eq("category", category);
+      if (typeof city === "string" && city) query = query.eq("city", city);
+      if (typeof search === "string" && search) query = query.ilike("name", `%${search}%`);
+
+      const { data, error } = await query.range(from, from + PUBLIC_VENUE_PAGE_SIZE - 1);
+      if (error) throw error;
+      const page = data ?? [];
+      venues.push(...page);
+      if (page.length < PUBLIC_VENUE_PAGE_SIZE) break;
+    }
+
+    res.json({ venues });
   } catch (err) {
     next(err);
   }
