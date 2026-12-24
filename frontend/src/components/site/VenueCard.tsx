@@ -48,9 +48,11 @@ export function VenueCard({
         <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
           <MapPin className="size-3.5 text-gold" /> {venue.area}, {venue.city}
         </p>
-        <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
-          <Users className="size-3.5 text-gold" /> Up to {venue.capacity} guests
-        </p>
+        {venue.capacity > 0 && (
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Users className="size-3.5 text-gold" /> Up to {venue.capacity} guests
+          </p>
+        )}
         <div className="mt-4 flex items-end justify-between border-t border-border pt-3">
           {showPrice ? (
             <span className="text-sm text-muted-foreground">

@@ -57,7 +57,8 @@ export const Route = createFileRoute("/venues/$slug")({
       };
     }
     const title = `${v.name}, ${v.city} | VENUES LOCATION`;
-    const description = `${v.name} in ${v.area}, ${v.city} — up to ${v.capacity} guests. Enquire or request booking on VENUES LOCATION.`;
+    const capacityDescription = v.capacity > 0 ? ` — up to ${v.capacity} guests` : "";
+    const description = `${v.name} in ${v.area}, ${v.city}${capacityDescription}. Enquire or request booking on VENUES LOCATION.`;
     return {
       meta: [
         { title },
@@ -213,10 +214,12 @@ export function PublicVenueDetail({
                     )}
                   </span>
                 </span>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Users className="size-4 shrink-0 text-gold" />{" "}
-                  <span>Up to {venue.capacity} guests</span>
-                </span>
+                {venue.capacity > 0 && (
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Users className="size-4 shrink-0 text-gold" />{" "}
+                    <span>Up to {venue.capacity} guests</span>
+                  </span>
+                )}
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Car className="size-4 shrink-0 text-gold" /> <span>{venue.parking}</span>
                 </span>
