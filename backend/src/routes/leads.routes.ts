@@ -48,25 +48,12 @@ leadsRouter.post("/", async (req, res, next) => {
 // Owner dashboards show leads only for venues currently owned by the signed-in account.
 leadsRouter.get("/", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
-    let query = req.client!
+    const { data, error } = await req.client!
       .from("leads")
-      .select(LEAD_COLUMNS)
+      .select(`${LEAD_COLUMNS}, venues!inner()`)
+      .eq("venues.owner_id", req.user!.id)
       .order("created_at", { ascending: false });
 
-    const { data: venues, error: venuesError } = await req.client!
-      .from("venues")
-      .select("id")
-      .eq("owner_id", req.user!.id);
-    if (venuesError) throw venuesError;
-
-    const venueIds = (venues ?? []).map((v) => v.id);
-    if (venueIds.length === 0) {
-      res.json({ leads: [] });
-      return;
-    }
-    query = query.in("venue_id", venueIds);
-
-    const { data, error } = await query;
     if (error) throw error;
     res.json({ leads: await withLeadContacts(req.client!, data) });
   } catch (err) {
