@@ -446,7 +446,7 @@ adminRouter.get(
           client
             .from("venues")
             .select(
-              "id, property_code, slug, name, city, state, area, pincode, category, subcategory, film_category, film_subcategory, capacity, starting_price, parking, description, amenities, suitable_for, booking_purposes, booking_restrictions, photos, video_url, map_query, status, featured, featured_order, created_at",
+              "id, property_code, slug, name, city, state, area, pincode, category, subcategory, film_category, film_subcategory, capacity, starting_price, show_pricing, parking, description, amenities, suitable_for, booking_purposes, booking_restrictions, photos, video_url, map_query, status, featured, featured_order, created_at",
             )
             .order("created_at", { ascending: false }),
           client

@@ -9,6 +9,9 @@ const listFeaturedVenues = venuesRouter.stack
 const listPublicVenues = venuesRouter.stack
   .find((layer) => layer.route?.path === "/" && layer.route.methods.get)
   .route.stack.at(-1).handle;
+const setPricingVisibility = venuesRouter.stack
+  .find((layer) => layer.route?.path === "/:id/pricing-visibility" && layer.route.methods.patch)
+  .route.stack.at(-1).handle;
 
 test("public venue list fetches later pages so featured listings are not truncated", async () => {
   const original = supabasePublic.from;
@@ -17,6 +20,12 @@ test("public venue list fetches later pages so featured listings are not truncat
     id: `venue-${index}`,
     featured: false,
   }));
+  firstPage[0] = {
+    id: "hidden-price",
+    featured: false,
+    starting_price: 5000,
+    show_pricing: false,
+  };
   const featuredVenue = { id: "older-featured", status: "approved", featured: true };
 
   supabasePublic.from = () => {
@@ -50,6 +59,7 @@ test("public venue list fetches later pages so featured listings are not truncat
     assert.deepEqual(ranges, [[0, 999], [1000, 1999]]);
     assert.equal(response.venues.length, 1001);
     assert.equal(response.venues.at(-1), featuredVenue);
+    assert.equal(response.venues[0].starting_price, 0);
   } finally {
     supabasePublic.from = original;
   }
@@ -58,7 +68,22 @@ test("public venue list fetches later pages so featured listings are not truncat
 test("public featured endpoint returns approved featured venues", async () => {
   const original = supabasePublic.from;
   const query = { filters: [], ordering: [] };
-  const rows = [{ id: "venue-1", status: "approved", featured: true }];
+  const rows = [
+    {
+      id: "venue-1",
+      status: "approved",
+      featured: true,
+      starting_price: 4200,
+      show_pricing: false,
+    },
+    {
+      id: "venue-2",
+      status: "approved",
+      featured: true,
+      starting_price: 7200,
+      show_pricing: true,
+    },
+  ];
   supabasePublic.from = (table) => ({
     select() {
       query.table = table;
@@ -88,8 +113,58 @@ test("public featured endpoint returns approved featured venues", async () => {
       ["status", "approved"],
       ["featured", true],
     ]);
-    assert.deepEqual(response, { venues: rows });
+    assert.deepEqual(
+      response.venues.map((venue) => venue.starting_price),
+      [0, 7200],
+    );
   } finally {
     supabasePublic.from = original;
   }
+});
+
+test("admin can toggle pricing visibility for a venue", async () => {
+  const updates = [];
+  const result = { status: 200 };
+  await setPricingVisibility(
+    {
+      params: { id: "venue-1" },
+      body: { show_pricing: false },
+      client: {
+        from(table) {
+          assert.equal(table, "venues");
+          return {
+            update(values) {
+              updates.push(values);
+              return this;
+            },
+            eq(column, value) {
+              updates.push([column, value]);
+              return this;
+            },
+            select(columns) {
+              assert.equal(columns, "id, show_pricing");
+              return this;
+            },
+            async single() {
+              return { data: { id: "venue-1", show_pricing: false }, error: null };
+            },
+          };
+        },
+      },
+    },
+    {
+      json(body) {
+        result.body = body;
+      },
+    },
+    (error) => {
+      result.error = error;
+    },
+  );
+
+  assert.equal(result.error, undefined);
+  assert.deepEqual(updates, [{ show_pricing: false }, ["id", "venue-1"]]);
+  assert.deepEqual(result.body, {
+    venue: { id: "venue-1", show_pricing: false },
+  });
 });

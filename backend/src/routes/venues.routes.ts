@@ -6,6 +6,13 @@ import { subscriptionPhotoLimit } from "../lib/subscriptions.js";
 export const venuesRouter = Router();
 const PUBLIC_VENUE_PAGE_SIZE = 1000;
 
+function hideDisabledPublicPricing(venue: Record<string, unknown>) {
+  if (typeof venue.starting_price !== "number") return venue;
+  const startingPrice = venue.starting_price;
+  if (venue.show_pricing !== false && startingPrice > 0) return venue;
+  return { ...venue, starting_price: 0 };
+}
+
 async function maxVenuePhotosForOwner(req: AuthedRequest, ownerId: string) {
   const { data: subscription, error } = await req.client!
     .from("subscriptions")
@@ -20,7 +27,7 @@ async function maxVenuePhotosForOwner(req: AuthedRequest, ownerId: string) {
 venuesRouter.get("/", async (req, res, next) => {
   try {
     const { category, city, search } = req.query;
-    const venues: unknown[] = [];
+    const venues: Record<string, unknown>[] = [];
 
     for (let from = 0; ; from += PUBLIC_VENUE_PAGE_SIZE) {
       let query = supabasePublic
@@ -41,7 +48,7 @@ venuesRouter.get("/", async (req, res, next) => {
       if (page.length < PUBLIC_VENUE_PAGE_SIZE) break;
     }
 
-    res.json({ venues });
+    res.json({ venues: venues.map(hideDisabledPublicPricing) });
   } catch (err) {
     next(err);
   }
@@ -57,7 +64,7 @@ venuesRouter.get("/featured", async (_req, res, next) => {
       .eq("featured", true)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    res.json({ venues: data });
+    res.json({ venues: (data ?? []).map(hideDisabledPublicPricing) });
   } catch (err) {
     next(err);
   }
@@ -92,7 +99,7 @@ venuesRouter.get("/:slug", async (req, res, next) => {
       res.status(404).json({ error: "Venue not found" });
       return;
     }
-    res.json({ venue: data });
+    res.json({ venue: hideDisabledPublicPricing(data) });
   } catch (err) {
     next(err);
   }
@@ -108,12 +115,17 @@ venuesRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
       venueName,
       gst,
       notes,
+      show_pricing,
       property_code,
       owner_contact_name,
       owner_contact_mobile,
       owner_contact_email,
       ...rest
     } = req.body ?? {};
+    if (show_pricing !== undefined) {
+      res.status(403).json({ error: "Only admins can change pricing visibility" });
+      return;
+    }
     const ownerContact = {
       contact_name: typeof owner_contact_name === "string" ? owner_contact_name.trim() : "",
       contact_mobile: typeof owner_contact_mobile === "string" ? owner_contact_mobile.trim() : "",
@@ -181,7 +193,15 @@ venuesRouter.patch("/:id", requireAuth, async (req: AuthedRequest, res, next) =>
       return;
     }
 
-    const { status, featured, owner_id, property_code, ...rest } = req.body;
+    const { status, featured, owner_id, property_code, show_pricing, ...rest } = req.body;
+    if (show_pricing !== undefined && typeof show_pricing !== "boolean") {
+      res.status(400).json({ error: "show_pricing must be a boolean" });
+      return;
+    }
+    if (show_pricing !== undefined && !req.user!.isAdmin) {
+      res.status(403).json({ error: "Only admins can change pricing visibility" });
+      return;
+    }
     const updates: Record<string, unknown> = { ...rest };
     if (rest.photos !== undefined) {
       if (!Array.isArray(rest.photos)) {
@@ -197,6 +217,7 @@ venuesRouter.patch("/:id", requireAuth, async (req: AuthedRequest, res, next) =>
     if (req.user!.isAdmin) {
       if (status !== undefined) updates.status = status;
       if (featured !== undefined) updates.featured = featured;
+      if (show_pricing !== undefined) updates.show_pricing = show_pricing;
     }
 
     const { data, error } = await req.client!
@@ -238,6 +259,28 @@ venuesRouter.patch("/:id/featured", requireAuth, requireAdmin, async (req: Authe
       .update({ featured })
       .eq("id", req.params.id)
       .select()
+      .single();
+    if (error) throw error;
+    res.json({ venue: data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin: control whether a positive price is visible on public listings.
+venuesRouter.patch("/:id/pricing-visibility", requireAuth, requireAdmin, async (req: AuthedRequest, res, next) => {
+  try {
+    const showPricing = req.body?.show_pricing;
+    if (typeof showPricing !== "boolean") {
+      res.status(400).json({ error: "show_pricing must be a boolean" });
+      return;
+    }
+
+    const { data, error } = await req.client!
+      .from("venues")
+      .update({ show_pricing: showPricing })
+      .eq("id", req.params.id)
+      .select("id, show_pricing")
       .single();
     if (error) throw error;
     res.json({ venue: data });

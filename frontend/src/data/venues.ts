@@ -224,6 +224,7 @@ export type Venue = {
   rating: number;
   featured: boolean;
   featuredOrder?: number;
+  showPricing?: boolean;
   suitableFor: string[];
   bookingPurposes?: string[];
   bookingRestrictions?: string[];

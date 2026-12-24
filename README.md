@@ -63,6 +63,13 @@ After `migration.sql` and `verified_listing_payment.sql`, run
 `venue_owner_transfers.sql` on fresh databases before using ownership transfers
 as well.
 
+Admins can show or hide a positive property price from public venue and film
+location pages. A price of zero is always hidden; it becomes visible when an
+owner later enters a positive price unless an admin has manually hidden it.
+Listings without a visible positive price are excluded when a budget filter is
+active. Run the updated `migration.sql` on existing databases to add the
+visibility setting.
+
 Admins and authorized uploaders can bulk-create pending venue listings from
 **Admin Panel > Excel Venue Upload**. Download the workbook template, add one
 property per row on the **Venue Listings** sheet, then upload an `.xlsx` workbook

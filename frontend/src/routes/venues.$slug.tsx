@@ -57,7 +57,7 @@ export const Route = createFileRoute("/venues/$slug")({
       };
     }
     const title = `${v.name}, ${v.city} | VENUES LOCATION`;
-    const description = `${v.name} in ${v.area}, ${v.city} — up to ${v.capacity} guests, from ${formatINR(v.startingPrice)}. Enquire or request booking on VENUES LOCATION.`;
+    const description = `${v.name} in ${v.area}, ${v.city} — up to ${v.capacity} guests. Enquire or request booking on VENUES LOCATION.`;
     return {
       meta: [
         { title },
@@ -319,11 +319,19 @@ export function PublicVenueDetail({
 
           <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
             <div className="rounded-xl border border-border bg-card p-6 shadow-card">
-              <p className="text-sm text-muted-foreground">Starting from</p>
-              <p className="font-display text-3xl font-extrabold text-navy">
-                {formatINR(venue.startingPrice)}
-              </p>
-              <p className="text-xs text-muted-foreground">per event / shoot day (indicative)</p>
+              {venue.showPricing !== false && venue.startingPrice > 0 ? (
+                <>
+                  <p className="text-sm text-muted-foreground">Starting from</p>
+                  <p className="font-display text-3xl font-extrabold text-navy">
+                    {formatINR(venue.startingPrice)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    per event / shoot day (indicative)
+                  </p>
+                </>
+              ) : (
+                <p className="font-display text-xl font-bold text-navy">Price on request</p>
+              )}
 
               {previewMode ? (
                 <p className="mt-5 rounded-md bg-secondary p-4 text-sm text-muted-foreground">

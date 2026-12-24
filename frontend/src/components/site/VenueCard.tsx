@@ -17,6 +17,7 @@ export function VenueCard({
   venue: Venue;
   choosePurpose?: boolean;
 }) {
+  const showPrice = venue.showPricing !== false && venue.startingPrice > 0;
   const cardClassName =
     "group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-card transition-transform hover:-translate-y-1";
   const content = (
@@ -51,12 +52,16 @@ export function VenueCard({
           <Users className="size-3.5 text-gold" /> Up to {venue.capacity} guests
         </p>
         <div className="mt-4 flex items-end justify-between border-t border-border pt-3">
-          <span className="text-sm text-muted-foreground">
-            From{" "}
-            <span className="font-display text-base font-bold text-navy">
-              {formatINR(venue.startingPrice)}
+          {showPrice ? (
+            <span className="text-sm text-muted-foreground">
+              From{" "}
+              <span className="font-display text-base font-bold text-navy">
+                {formatINR(venue.startingPrice)}
+              </span>
             </span>
-          </span>
+          ) : (
+            <span className="text-sm text-muted-foreground">Price on request</span>
+          )}
           <span className="text-sm font-bold text-gold">View details →</span>
         </div>
       </div>

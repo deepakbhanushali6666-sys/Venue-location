@@ -99,10 +99,12 @@ create table if not exists public.venues (
   gst_number text not null default '',
   status public.venue_status not null default 'pending',
   featured boolean not null default false,
+  show_pricing boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 alter table public.venues enable row level security;
+alter table public.venues add column if not exists show_pricing boolean not null default true;
 alter table public.venues add column if not exists booking_purposes text[] not null default '{}';
 alter table public.venues add column if not exists booking_restrictions text[] not null default '{}';
 create index if not exists idx_venues_status on public.venues(status);
@@ -1144,7 +1146,7 @@ begin
     and not attribute.attisdropped
     and p_venue ? attribute.attname
     and attribute.attname not in (
-      'id', 'owner_id', 'status', 'property_code', 'created_at', 'updated_at'
+      'id', 'owner_id', 'status', 'show_pricing', 'property_code', 'created_at', 'updated_at'
     );
 
   if v_columns is null then

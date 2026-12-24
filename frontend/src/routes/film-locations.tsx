@@ -185,7 +185,13 @@ function FilmLocations() {
         return false;
       if (search.budget) {
         const band = budgetBands.find((item) => item.label === search.budget);
-        if (band && (venue.startingPrice < band.min || venue.startingPrice > band.max))
+        if (
+          band &&
+          (venue.showPricing === false ||
+            venue.startingPrice <= 0 ||
+            venue.startingPrice < band.min ||
+            venue.startingPrice > band.max)
+        )
           return false;
       }
       if (search.capacity) {

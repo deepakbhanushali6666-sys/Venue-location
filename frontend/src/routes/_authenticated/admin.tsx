@@ -23,6 +23,7 @@ import {
   previewVenueTransfer,
   setVenueFeatured,
   setVenueFeaturedOrder,
+  setVenuePricingVisibility,
   setVenueStatus,
   transferVenueOwner,
   type VenueTransferPreview,
@@ -79,6 +80,7 @@ type VenueRow = {
   film_subcategory: string[];
   capacity: number;
   starting_price: number;
+  show_pricing: boolean;
   parking: string;
   description: string;
   amenities: string[];
@@ -418,6 +420,19 @@ function AdminPanel() {
       void refreshAudit();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not update featured status");
+    }
+  };
+
+  const togglePricingVisibility = async (venue: VenueRow) => {
+    const show_pricing = !venue.show_pricing;
+    try {
+      await setVenuePricingVisibility(venue.id, show_pricing);
+      setVenues((prev) =>
+        prev.map((item) => (item.id === venue.id ? { ...item, show_pricing } : item)),
+      );
+      toast.success(show_pricing ? "Price shown publicly" : "Price hidden publicly");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update price visibility");
     }
   };
 
@@ -1287,6 +1302,23 @@ function AdminPanel() {
                         >
                           Transfer
                         </button>
+                        {v.starting_price > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => void togglePricingVisibility(v)}
+                            aria-label={`${v.show_pricing ? "Hide" : "Show"} price for ${v.name}`}
+                            className="font-bold text-navy"
+                          >
+                            {v.show_pricing ? "Hide price" : "Show price"}
+                          </button>
+                        ) : (
+                          <span
+                            className="text-muted-foreground"
+                            title="Price is hidden at zero and will show automatically when a positive price is added, unless manually hidden."
+                          >
+                            No price
+                          </span>
+                        )}
 
                         <button
                           type="button"

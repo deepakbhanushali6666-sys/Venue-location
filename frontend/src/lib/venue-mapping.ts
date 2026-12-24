@@ -28,6 +28,7 @@ export type VenueRow = {
   map_query: string;
   featured: boolean;
   featured_order?: number;
+  show_pricing?: boolean | null;
 };
 
 export function rowToVenue(row: VenueRow): Venue {
@@ -47,6 +48,7 @@ export function rowToVenue(row: VenueRow): Venue {
     rating: 4.5,
     featured: row.featured,
     featuredOrder: row.featured_order ?? 0,
+    showPricing: row.show_pricing !== false,
     suitableFor: row.suitable_for,
       ...(row.booking_purposes ? { bookingPurposes: row.booking_purposes } : {}),
       ...(row.booking_restrictions?.length ? { bookingRestrictions: row.booking_restrictions } : {}),

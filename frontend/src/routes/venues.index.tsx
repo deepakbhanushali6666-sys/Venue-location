@@ -181,7 +181,14 @@ function VenuesPage() {
         return false;
       if (search["budget"]) {
         const band = budgetBands.find((b) => b.label === search["budget"]);
-        if (band && (v.startingPrice < band.min || v.startingPrice > band.max)) return false;
+        if (
+          band &&
+          (v.showPricing === false ||
+            v.startingPrice <= 0 ||
+            v.startingPrice < band.min ||
+            v.startingPrice > band.max)
+        )
+          return false;
       }
       if (search["capacity"]) {
         const band = capacityBands.find((b) => b.label === search["capacity"]);

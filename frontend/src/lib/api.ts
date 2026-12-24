@@ -104,6 +104,11 @@ export const setVenueStatus = (id: string, status: "approved" | "rejected" | "pe
   patch<{ venue: Record<string, unknown> }>(`/venues/${id}/status`, { status });
 export const setVenueFeatured = (id: string, featured: boolean) =>
   patch<{ venue: Record<string, unknown> }>(`/venues/${id}/featured`, { featured });
+export const setVenuePricingVisibility = (id: string, show_pricing: boolean) =>
+  patch<{ venue: { id: string; show_pricing: boolean } }>(
+    `/venues/${id}/pricing-visibility`,
+    { show_pricing },
+  );
 export const setVenueFeaturedOrder = (id: string, featured_order: number) =>
   patch<{ venue: Record<string, unknown> }>(`/venues/${id}/featured-order`, { featured_order });
 export type VenueTransferOwner = {
